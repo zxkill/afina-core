@@ -290,13 +290,14 @@ private fun SpeechSettingsScreen(runtime: AssistantRuntime, message: (String) ->
         voices.forEach { v ->
             val id = v.s("id") ?: return@forEach
             val label = v.s("label") ?: id
+            val shownLabel = AppLanguage.translate(label)
             val selected = config.voice == id || (config.voice.isBlank() && status?.s("voice") == id)
             Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 OutlinedButton(
                     modifier = Modifier.weight(1f).padding(vertical = 2.dp),
                     enabled = !busy,
                     onClick = { apply(config.copy(voice = id), "Голос: $label") },
-                ) { Text(if (selected) "✓ $label" else label) }
+                ) { Text(if (selected) "✓ $shownLabel" else shownLabel) }
                 TextButton(enabled = !busy, onClick = {
                     speak("Привет! Это голос $label. Как тебе моё звучание?", id, config.engine)
                 }) { Text("Сэмпл") }
