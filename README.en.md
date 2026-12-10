@@ -46,29 +46,35 @@ mail — are installed from a catalog separately from the core.
 - **Updates itself.** It checks GitHub Releases at startup and hourly,
   downloads the APK, verifies size, SHA-256 and signature, then opens the
   Android installer.
+- **Speaks two languages.** The interface switches between Russian and English
+  in **Features → Interface language** without a restart. Voice models remain
+  Russian for now.
 - **Keeps data on your phone.** History, memory, settings and keys stay local;
   only the request text and the context you allow are sent to the cloud.
 
 ## Screenshots
 
+The screenshots show the English interface. The Russian README uses Russian
+screenshots.
+
 | Dashboard | Talking to Afina |
 |---|---|
-| ![Dashboard: time, status, battery and Afina readiness](docs/screenshots/01-dashboard.png) | ![Chat: a question and an LLM answer](docs/screenshots/02-chat.png) |
+| ![Dashboard: time, status, battery and Afina readiness](docs/screenshots/en/01-dashboard.png) | ![Chat: a question and an LLM answer](docs/screenshots/en/02-chat.png) |
 | Time, status, battery and Afina ready for a command. | A normal question, a streamed answer and on-device speech. |
 
 | Capabilities | Module catalog |
 |---|---|
-| ![Capabilities: voice, models, modules and security](docs/screenshots/03-capabilities.png) | ![Module catalog: weather, memory and mail](docs/screenshots/05-modules.png) |
+| ![Capabilities: voice, models, modules and security](docs/screenshots/en/03-capabilities.png) | ![Module catalog: weather, memory and mail](docs/screenshots/en/05-modules.png) |
 | Voice, models, module catalog, phone functions and access. | Weather, memory and mail install separately and update from the catalog. |
 
 | Voice activation | Speech and voice |
 |---|---|
-| ![Voice activation: wake word, threshold and known voices](docs/screenshots/06-voice.png) | ![Speech and voice: local Silero, speed and synthesis check](docs/screenshots/07-speech.png) |
+| ![Voice activation: wake word, threshold and known voices](docs/screenshots/en/06-voice.png) | ![Speech and voice: local Silero, speed and synthesis check](docs/screenshots/en/07-speech.png) |
 | The “Afina” wake word, mic sensitivity and voice verification. | Local Silero, voice selection, speed and a synthesis check. |
 
 **Keyless language models**
 
-![Language models: the free Kilo Auto Free and Pollinations Free profiles](docs/screenshots/04-llm.png)
+![Language models: the free Kilo Auto Free and Pollinations Free profiles](docs/screenshots/en/04-llm.png)
 
 Two built-in profiles: Kilo Auto Free as the default and Pollinations Free as
 the fallback. Both work without an account or key; your own provider is added
@@ -76,7 +82,7 @@ next to them.
 
 **On a larger screen**
 
-![Afina dashboard in landscape orientation](docs/screenshots/08-landscape.png)
+![Afina dashboard in landscape orientation](docs/screenshots/en/08-landscape.png)
 
 The same UI on the Fold 5 inner screen in landscape.
 
