@@ -1,6 +1,6 @@
-﻿# Протокол клиентов Afina Core
+# Протокол клиентов Afina Core
 
-Версия контракта: `apiVersion = "1"` (CORE-000.1.0). HTTP-описание —
+Версия контракта: `apiVersion = "1"` (CORE-000.2.1). HTTP-описание —
 [`openapi.yaml`](openapi.yaml), состояния панели — [`SERVER_PANEL.md`](SERVER_PANEL.md).
 
 ## 1. Сопряжение
@@ -52,7 +52,7 @@ self-signed, SAN `afina.local`, `localhost`, `127.0.0.1` и текущий Wi-Fi
 ```json
 {
   "apiVersion": "1",
-  "serverVersion": "CORE-000.1.0/0.1.0",
+  "serverVersion": "CORE-000.2.1/0.2.1",
   "serverId": "AB:CD:...",
   "role": "USER",
   "authLevel": "USER",
@@ -113,7 +113,7 @@ self-signed, SAN `afina.local`, `localhost`, `127.0.0.1` и текущий Wi-Fi
 Сервер → клиент:
 
 ```json
-{"type":"hello","deviceId":"dev_...","version":"CORE-000.1.0/0.1.0"}
+{"type":"hello","deviceId":"dev_...","version":"CORE-000.2.1/0.2.1"}
 {"type":"action","actionId":"act_...","action":{"type":"volume.set","targetDeviceId":"dev_...","params":{"level":50},"risk":"LOW"}}
 {"type":"ping"}
 ```
