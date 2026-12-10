@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.sp
 import androidx.activity.compose.BackHandler
 import dev.afina.core.app.AssistantRuntime
 import dev.afina.core.app.LocalApi
+import dev.afina.core.i18n.AppLanguage
 import dev.afina.core.model.IntegrationDto
 import dev.afina.core.model.IntegrationHealthDto
 import dev.afina.core.model.ServerFailureDto
@@ -139,7 +140,7 @@ private fun PanelLink(
 }
 
 internal fun formatPanelTime(epochMs: Long): String = runCatching {
-    SimpleDateFormat("d MMM, HH:mm:ss", Locale("ru", "RU")).format(Date(epochMs))
+    SimpleDateFormat("d MMM, HH:mm:ss", AppLanguage.locale()).format(Date(epochMs))
 }.getOrDefault("—")
 
 private fun formatPanelUptime(seconds: Long): String {
@@ -273,7 +274,7 @@ fun PinPromptDialog(runtime: AssistantRuntime) {
             title = { Text(prompt.title) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Команда: ${prompt.command}", style = MaterialTheme.typography.bodyMedium)
+                    Text("${AppLanguage.t("Команда", "Command")}: ${prompt.command}", style = MaterialTheme.typography.bodyMedium)
                     Text(
                         "Введите PIN владельца на экране. Голосом PIN не принимается.",
                         style = MaterialTheme.typography.bodySmall,
@@ -404,13 +405,13 @@ fun OverviewScreen(
                     OutlinedButton(onClick = onOpenDevices) { Text("Подключить") }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Text("Очередь ${o.queueDepth}", style = MaterialTheme.typography.labelSmall,
+                    Text("${AppLanguage.t("Очередь", "Queue")} ${o.queueDepth}", style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("Схема БД v${o.schemaVersion}", style = MaterialTheme.typography.labelSmall,
+                    Text("${AppLanguage.t("Схема БД", "DB schema")} v${o.schemaVersion}", style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (o.batteryLevel >= 0) {
                         Text(
-                            "Батарея ${o.batteryLevel}%${if (o.batteryTempC > 0) " · ${o.batteryTempC}°C" else ""}",
+                            "${AppLanguage.t("Батарея", "Battery")} ${o.batteryLevel}%${if (o.batteryTempC > 0) " · ${o.batteryTempC}°C" else ""}",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -536,7 +537,7 @@ fun OverviewScreen(
             }
         }
 
-        PanelCard("Подключения", "${o.devicesConnected} на связи", "Устройства", onOpenDevices) {
+        PanelCard("Подключения", "${o.devicesConnected} ${AppLanguage.t("на связи", "connected")}", "Устройства", onOpenDevices) {
             if (o.connections.isEmpty()) {
                 Text("Нет сопряжённых устройств", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -680,7 +681,7 @@ fun JournalScreen(
         val text = buildString {
             appendLine("Афина — обезличенная диагностика")
             appendLine("Время: ${formatPanelTime(System.currentTimeMillis())}")
-            appendLine("Событий: ${filtered.size}")
+            appendLine("${AppLanguage.t("Событий", "Events")}: ${filtered.size}")
             filtered.take(50).forEach { trace ->
                 appendLine()
                 appendLine("[${formatPanelTime(trace.createdAt)}] ${statusLabel(trace.status)} · ${traceTitle(trace)}")
@@ -1118,7 +1119,8 @@ fun CapabilitiesScreen(
 
         PanelCard(
             title = "Проверка модулей",
-            subtitle = if (integrations.isEmpty()) "Нет данных" else "${integrations.size} модулей",
+            subtitle = if (integrations.isEmpty()) "Нет данных"
+            else "${integrations.size} ${AppLanguage.t("модулей", "modules")}",
         ) {
             if (integrations.isEmpty()) {
                 Text("Модули ещё не загрузились", style = MaterialTheme.typography.bodySmall,
@@ -1240,6 +1242,7 @@ fun CapabilitiesScreen(
         PanelLink("Голосовая активация", "Имя, сигнал, строгая проверка, микрофон") { onOpenPage("wake") }
         PanelLink("Речь и голос", "TTS-движок, голос, скорость") { onOpenPage("speech") }
         PanelLink("Голосовые образцы", "Регистрация голоса владельца и членов семьи") { onOpenPage("voice") }
+        PanelLink("Язык интерфейса", "Русский или English") { onOpenPage("language") }
 
         Text("Модели и данные", style = MaterialTheme.typography.titleMedium)
         PanelLink("Языковые модели", "Провайдер, модель, лимиты и расход") { onOpenPage("llm") }

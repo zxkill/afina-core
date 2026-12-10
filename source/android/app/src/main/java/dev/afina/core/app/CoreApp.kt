@@ -1,6 +1,7 @@
 package dev.afina.core.app
 
 import android.app.Application
+import dev.afina.core.i18n.AppLanguage
 
 class CoreApp : Application() {
     companion object {
@@ -11,5 +12,6 @@ class CoreApp : Application() {
     override fun onCreate() {
         super.onCreate()
         runtime = AssistantRuntime(this)
+        AppLanguage.init(runtime.store.getSetting("ui_language"))
     }
 }

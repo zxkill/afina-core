@@ -10,6 +10,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import dev.afina.core.app.CoreApp
+import dev.afina.core.i18n.LocalizedContent
 
 /**
  * Full-screen desk dashboard. It keeps the panel awake while visible and
@@ -56,11 +57,13 @@ class DashboardActivity : ComponentActivity() {
 
         setContent {
             CompanionTheme(darkTheme = true) {
-                DashboardScreen(
-                    runtime = CoreApp.runtime,
-                    oled = oled,
-                    onOpenPanel = { section, page -> openApp(section, page) },
-                )
+                LocalizedContent {
+                    DashboardScreen(
+                        runtime = CoreApp.runtime,
+                        oled = oled,
+                        onOpenPanel = { section, page -> openApp(section, page) },
+                    )
+                }
             }
         }
     }

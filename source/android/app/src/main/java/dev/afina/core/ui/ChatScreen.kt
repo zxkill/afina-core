@@ -21,6 +21,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.afina.core.app.AssistantRuntime
 import dev.afina.core.app.LocalApi
+import dev.afina.core.i18n.AppLanguage
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.jsonPrimitive
@@ -227,7 +228,7 @@ fun ChatScreen(
                 }
                 if (capture.start()) {
                     while (capture.recording) {
-                        status = "Слушаю… ${(capture.level * 100).toInt()}%"
+                        status = "${AppLanguage.t("Слушаю", "Listening")}… ${(capture.level * 100).toInt()}%"
                         delay(120)
                     }
                 } else {
@@ -296,7 +297,8 @@ fun ChatScreen(
             ) { Icon(if (capture.recording) Icons.Default.Close else Icons.Default.PlayArrow, contentDescription = "Голос") }
         }
         Text(
-            "Голосовой ответ: ${if (voiceMode) "включён" else "выключен"}",
+            "${AppLanguage.t("Голосовой ответ", "Spoken replies")}: " +
+                if (voiceMode) AppLanguage.t("включён", "on") else AppLanguage.t("выключен", "off"),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(bottom = 8.dp),

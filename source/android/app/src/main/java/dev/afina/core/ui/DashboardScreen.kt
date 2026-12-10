@@ -42,6 +42,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import dev.afina.core.i18n.AppLanguage
 import androidx.compose.ui.unit.sp
 import dev.afina.core.app.AssistantRuntime
 import dev.afina.core.model.IntegrationDto
@@ -386,7 +387,8 @@ private fun NowPage(
                 )
                 Spacer(Modifier.weight(1f))
                 Text(
-                    if (battery.charging) "НА ЗАРЯДКЕ ${battery.percent}%" else "БАТАРЕЯ ${battery.percent}%",
+                    if (battery.charging) "${AppLanguage.t("НА ЗАРЯДКЕ", "CHARGING")} ${battery.percent}%"
+                    else "${AppLanguage.t("БАТАРЕЯ", "BATTERY")} ${battery.percent}%",
                     color = TextMuted,
                     fontSize = 10.sp,
                     letterSpacing = 1.sp,
@@ -548,7 +550,13 @@ private fun HomePage(
             SectionLabel("УСТРОЙСТВО")
             Text(dash.version.ifBlank { "AFINA CORE" }, color = TextPrimary, fontSize = 14.sp, fontFamily = FontFamily.Monospace)
             Text("${dash.address}:8443 · ${formatUptime(dash.uptimeS)}", color = TextMuted, fontSize = 11.sp)
-            Text("Состояние: ${stageLabel(state.stage)} · модель ${llmLabel(dash.llmState)}", color = TextMuted, fontSize = 11.sp)
+            Text(
+                "${AppLanguage.t("Состояние", "State")}: " +
+                    "${AppLanguage.translate(stageLabel(state.stage))} · " +
+                    "${AppLanguage.t("модель", "model")} ${AppLanguage.translate(llmLabel(dash.llmState))}",
+                color = TextMuted,
+                fontSize = 11.sp,
+            )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = { onOpenPanel(null, null) }) { Text("Панель") }
                 TextButton(onClick = { onOpenPanel("journal", null) }) { Text("Журнал") }
@@ -727,18 +735,18 @@ private fun WeatherCard(
         }
         if (weather == null) {
             Text(if (error) "Нет данных" else "Загружаю…", color = if (error) Coral else TextMuted, fontSize = 20.sp)
-            Text("Магнитогорск", color = TextMuted, fontSize = 11.sp)
+            Text(AppLanguage.t("Магнитогорск", "Magnitogorsk"), color = TextMuted, fontSize = 11.sp)
         } else {
             Row(verticalAlignment = Alignment.Bottom) {
                 Text("${weather.temperature}°", color = TextPrimary, fontSize = 34.sp, fontWeight = FontWeight.Light)
                 Spacer(Modifier.width(10.dp))
                 Column {
                     Text(weather.condition.ifBlank { "—" }, color = TextPrimary, fontSize = 15.sp)
-                    Text("ощущается ${weather.feelsLike ?: "—"}°", color = TextMuted, fontSize = 11.sp)
+                    Text("${AppLanguage.t("ощущается", "feels like")} ${weather.feelsLike ?: "—"}°", color = TextMuted, fontSize = 11.sp)
                 }
             }
             Text(
-                "Магнитогорск · ${weather.minToday ?: "—"}…${weather.maxToday ?: "—"}°",
+                "${AppLanguage.t("Магнитогорск", "Magnitogorsk")} · ${weather.minToday ?: "—"}…${weather.maxToday ?: "—"}°",
                 color = TextMuted,
                 fontSize = 10.sp,
                 maxLines = 1,
@@ -770,7 +778,7 @@ private fun IdleScene(settings: SettingsRegistryView, oled: OledController, stat
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(Modifier.size(6.dp).background(stageColor(state.stage), RoundedCornerShape(50)))
                 Text(
-                    stageLabel(state.stage).uppercase(Locale("ru")),
+                    stageLabel(state.stage).uppercase(Locale.ROOT),
                     color = stageColor(state.stage),
                     fontSize = 11.sp,
                     letterSpacing = 2.sp,
@@ -813,7 +821,7 @@ private fun SceneHeader(dash: DashSnapshot, battery: BatteryState, onOpenPanel: 
                 softWrap = false,
             )
             Text(
-                "АФИНА · ${dash.version.ifBlank { "CORE" }}",
+                "${AppLanguage.t("АФИНА", "AFINA")} · ${dash.version.ifBlank { "CORE" }}",
                 color = TextMuted,
                 fontSize = 9.sp,
                 letterSpacing = 1.2.sp,
@@ -840,7 +848,9 @@ private fun ClockBlock(mode: OledMode, maxSize: TextUnit, showDate: Boolean, sec
     val timeFmt = remember(seconds) {
         DateTimeFormatter.ofPattern(if (seconds) "HH:mm:ss" else "HH:mm", Locale.getDefault())
     }
-    val dateFmt = remember { DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale("ru")) }
+    val dateFmt = remember(AppLanguage.value) {
+        DateTimeFormatter.ofPattern("EEEE, d MMMM", AppLanguage.locale())
+    }
     LaunchedEffect(mode, seconds) {
         while (true) {
             val n = LocalDateTime.now()
@@ -1037,7 +1047,8 @@ private fun stageLabel(stage: ServerStage): String = when (stage) {
 private fun stageHeadline(state: ServerState): String = when (state.stage) {
     ServerStage.WAKE, ServerStage.LISTENING -> "СЛУШАЮ"
     ServerStage.THINKING -> "ДУМАЮ"
-    ServerStage.TOOL -> "ВЫПОЛНЯЮ: ${state.activeTool.ifBlank { "ДЕЙСТВИЕ" }}".uppercase(Locale("ru"))
+    ServerStage.TOOL -> "${AppLanguage.t("ВЫПОЛНЯЮ", "RUNNING")}: " +
+        state.activeTool.ifBlank { AppLanguage.t("ДЕЙСТВИЕ", "ACTION") }
     ServerStage.SPEAKING -> "ГОВОРЮ"
     ServerStage.CONFIRM -> "ЖДУ ПОДТВЕРЖДЕНИЯ"
     ServerStage.ERROR -> "ОШИБКА"
@@ -1200,7 +1211,7 @@ private fun formatTimer(ms: Long): String {
 
 private fun formatReminderTime(at: Long): String = runCatching {
     LocalDateTime.ofInstant(Instant.ofEpochMilli(at), ZoneId.systemDefault())
-        .format(DateTimeFormatter.ofPattern("d MMM, HH:mm", Locale("ru")))
+        .format(DateTimeFormatter.ofPattern("d MMM, HH:mm", AppLanguage.locale()))
 }.getOrDefault("—")
 
 // SettingsRegistry is aliased here only to keep the dashboard signature short;

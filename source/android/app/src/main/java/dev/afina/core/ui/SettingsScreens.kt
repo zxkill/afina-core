@@ -32,6 +32,9 @@ import android.content.Intent
 import dev.afina.core.app.AssistantRuntime
 import dev.afina.core.app.AssistantService
 import dev.afina.core.app.LocalApi
+import dev.afina.core.i18n.AppLanguage
+import dev.afina.core.i18n.LocalUiLanguage
+import dev.afina.core.i18n.UiLanguage
 import dev.afina.core.llm.LlmProviderConfig
 import dev.afina.core.model.Role
 import dev.afina.core.model.UserAccount
@@ -61,6 +64,7 @@ fun SettingsScreen(runtime: AssistantRuntime, api: LocalApi, onPage: (String) ->
         Text("Всё важное — в одном месте.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(12.dp))
         SettingCard("Профиль", "Пользователь, пароль, выход") { onPage("profile") }
+        SettingCard("Язык интерфейса", "Русский или English") { onPage("language") }
         SettingCard("Пользователи", "Создание и роли членов семьи") { onPage("users") }
         SettingCard("Голос", "Регистрация голосовых образцов") { onPage("voice") }
         SettingCard("Голосовая активация", "Афина, сигнал, строгая проверка голоса") { onPage("wake") }
@@ -109,6 +113,7 @@ fun SettingsDetailScreen(
         Box(Modifier.fillMaxSize().padding(padding)) {
             when (page) {
                 "profile" -> ProfileScreen(runtime, api, onLogout, message)
+                "language" -> LanguageScreen(runtime)
                 "users" -> UsersScreen(api, message)
                 "voice" -> VoiceEnrollmentScreen(runtime, api, message)
                 "wake" -> WakeSettingsScreen(runtime, message)
@@ -137,6 +142,7 @@ fun SettingsDetailScreen(
 
 private fun pageTitle(page: String) = when (page) {
     "profile" -> "Профиль"
+    "language" -> "Язык интерфейса"
     "users" -> "Пользователи"
     "voice" -> "Голос"
     "wake" -> "Голосовая активация"
@@ -219,21 +225,26 @@ private fun SpeechSettingsScreen(runtime: AssistantRuntime, message: (String) ->
         Text("Речь и голос", style = MaterialTheme.typography.headlineMedium)
         val engine = status?.s("engine") ?: "—"
         val model = status?.s("model") ?: "—"
-        Text("Движок: $engine", style = MaterialTheme.typography.titleMedium)
+        Text("${AppLanguage.t("Движок", "Engine")}: $engine", style = MaterialTheme.typography.titleMedium)
         Text(model, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(if (status?.s("loaded") == "true") "Модель загружена" else "Модель не загружена",
             color = if (status?.s("loaded") == "true") MaterialTheme.colorScheme.primary
             else MaterialTheme.colorScheme.error)
         val fallback = status?.s("fallbackReason").orEmpty()
-        if (fallback.isNotBlank()) Text("Резерв: $fallback", color = MaterialTheme.colorScheme.error)
+        if (fallback.isNotBlank()) Text("${AppLanguage.t("Резерв", "Fallback")}: $fallback", color = MaterialTheme.colorScheme.error)
         val engineError = status?.s("error").orEmpty()
         if (engineError.isNotBlank() && engineError != fallback) {
-            Text("Ошибка: $engineError", color = MaterialTheme.colorScheme.error)
+            Text("${AppLanguage.t("Ошибка", "Error")}: $engineError", color = MaterialTheme.colorScheme.error)
         }
-        Text("Голос: ${status?.s("voice") ?: "—"}", style = MaterialTheme.typography.bodyMedium)
-        Text("Выход: ${status?.s("outputSampleRate") ?: "—"} Гц • движок: ${caps?.s("sampleRate") ?: "—"} Гц • " +
-            "ударения: ${yesNo(caps?.s("stress"))} • ё: ${yesNo(caps?.s("yo"))} • " +
-            "паузы: ${yesNo(caps?.s("pauses"))} • SSML: ${yesNo(caps?.s("ssml"))}",
+        Text("${AppLanguage.t("Голос", "Voice")}: ${status?.s("voice") ?: "—"}", style = MaterialTheme.typography.bodyMedium)
+        Text("${AppLanguage.t("Выход", "Output")}: ${status?.s("outputSampleRate") ?: "—"} " +
+            AppLanguage.t("Гц", "Hz") + " • " +
+            "${AppLanguage.t("движок", "engine")}: ${caps?.s("sampleRate") ?: "—"} " +
+            AppLanguage.t("Гц", "Hz") + " • " +
+            "${AppLanguage.t("ударения", "stress")}: ${AppLanguage.translate(yesNo(caps?.s("stress")))} • " +
+            "ё: ${AppLanguage.translate(yesNo(caps?.s("yo")))} • " +
+            "${AppLanguage.t("паузы", "pauses")}: ${AppLanguage.translate(yesNo(caps?.s("pauses")))} • " +
+            "SSML: ${AppLanguage.translate(yesNo(caps?.s("ssml")))}",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
         if (error != null) Text(error!!, color = MaterialTheme.colorScheme.error)
@@ -287,11 +298,11 @@ private fun SpeechSettingsScreen(runtime: AssistantRuntime, message: (String) ->
             OutlinedButton(onClick = { apply(config.copy(sampleRate = 48_000), "Частота: 48 кГц") },
                 enabled = !busy) { Text(if (config.sampleRate == 48_000) "✓ 48 кГц" else "48 кГц") }
         }
-        Text("Темп: ${"%.2f".format(config.speed)}×", style = MaterialTheme.typography.titleMedium)
+        Text("${AppLanguage.t("Темп", "Speed")}: ${String.format(AppLanguage.locale(), "%.2f", config.speed)}×", style = MaterialTheme.typography.titleMedium)
         Slider(
             value = config.speed,
             onValueChange = { config = config.copy(speed = it) },
-            onValueChangeFinished = { apply(config, "Темп: ${"%.2f".format(config.speed)}×") },
+            onValueChangeFinished = { apply(config, "${AppLanguage.t("Темп", "Speed")}: ${String.format(AppLanguage.locale(), "%.2f", config.speed)}×") },
             valueRange = 0.5f..2.0f,
             enabled = !busy,
         )
@@ -366,6 +377,70 @@ private fun SpeechSettingsScreen(runtime: AssistantRuntime, message: (String) ->
 private fun yesNo(value: String?): String = when (value) {
     null, "", "false" -> "нет"
     else -> "да"
+}
+
+@Composable
+private fun LanguageScreen(runtime: AssistantRuntime) {
+    val current = LocalUiLanguage.current
+    fun choose(language: UiLanguage) {
+        runtime.store.setSetting("ui_language", language.code)
+        AppLanguage.set(language)
+    }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+        Text("Язык интерфейса", style = MaterialTheme.typography.headlineMedium)
+        Text(
+            AppLanguage.t(
+                "Подписи, подсказки и настройки. Перезапускать приложение не нужно.",
+                "Labels, hints and settings. The app does not need a restart.",
+            ),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(16.dp))
+        LanguageChoice(
+            title = "Русский",
+            subtitle = AppLanguage.t("Русский интерфейс", "Russian interface"),
+            selected = current == UiLanguage.RU,
+        ) { choose(UiLanguage.RU) }
+        LanguageChoice(
+            title = "English",
+            subtitle = "English interface",
+            selected = current == UiLanguage.EN,
+        ) { choose(UiLanguage.EN) }
+        Spacer(Modifier.height(16.dp))
+        Text(
+            AppLanguage.t(
+                "Голосовые модели пока русские. Английский меняет интерфейс, команды и ответы " +
+                    "языковой модели остаются на языке запроса.",
+                "Voice models are still Russian. English changes the interface; commands and " +
+                    "language-model answers stay in the language of the request.",
+            ),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
+}
+
+@Composable
+private fun LanguageChoice(
+    title: String,
+    subtitle: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Card(
+        Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable(onClick = onClick),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            RadioButton(selected = selected, onClick = onClick)
+        }
+    }
 }
 
 @Composable
@@ -1642,14 +1717,22 @@ private fun WakeSettingsScreen(runtime: AssistantRuntime, message: (String) -> U
 
         Spacer(Modifier.height(12.dp))
         Text(
-            "Триггеров: ${wake.triggers} • отказов фразы: ${wake.phraseRejects} • отказов голоса: ${wake.voiceRejects} • ошибок: ${wake.errors}",
+            "${AppLanguage.t("Триггеров", "Triggers")}: ${wake.triggers} • " +
+                "${AppLanguage.t("отказов фразы", "phrase rejects")}: ${wake.phraseRejects} • " +
+                "${AppLanguage.t("отказов голоса", "voice rejects")}: ${wake.voiceRejects} • " +
+                "${AppLanguage.t("ошибок", "errors")}: ${wake.errors}",
             style = MaterialTheme.typography.bodySmall,
         )
         Text(
-            "Состояние: ${wake.state.name} • последняя фраза: ${wake.lastPhrase.ifBlank { "—" }} • " +
-                "score ${"%.2f".format(wake.lastScore)} • голос ${wake.lastIdentity.ifBlank { "—" }} " +
-                "(${"%.3f".format(wake.lastIdentityScore)}, margin ${"%.3f".format(wake.lastIdentityMargin)}) • " +
-                "ответ ${"%.0f".format(wake.lastLatencyMs)} мс",
+            "${AppLanguage.t("Состояние", "State")}: ${wake.state.name} • " +
+                "${AppLanguage.t("последняя фраза", "last phrase")}: ${wake.lastPhrase.ifBlank { "—" }} • " +
+                "score ${String.format(AppLanguage.locale(), "%.2f", wake.lastScore)} • " +
+                "${AppLanguage.t("голос", "voice")} ${wake.lastIdentity.ifBlank { "—" }} " +
+                "(${String.format(AppLanguage.locale(), "%.3f", wake.lastIdentityScore)}, " +
+                "margin ${String.format(AppLanguage.locale(), "%.3f", wake.lastIdentityMargin)}) • " +
+                "${AppLanguage.t("ответ", "response")} " +
+                "${String.format(AppLanguage.locale(), "%.0f", wake.lastLatencyMs)} " +
+                AppLanguage.t("мс", "ms"),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

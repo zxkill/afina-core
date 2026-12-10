@@ -1,55 +1,81 @@
 package dev.afina.core.ui
 
+import dev.afina.core.i18n.AppLanguage
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import java.text.SimpleDateFormat
 import java.util.Date
-import java.util.Locale
 
-/** Maps technical API exceptions to short, actionable Russian messages. */
+/** Maps technical API exceptions to short, actionable messages. */
 fun friendlyError(error: Throwable): String {
     val raw = error.message.orEmpty()
     val lower = raw.lowercase()
     return when {
         lower.contains("invalid credentials") || lower.contains("bad_credentials") ->
-            "Неверный пользователь или пароль. Проверьте раскладку и попробуйте снова."
+            AppLanguage.t(
+                "Неверный пользователь или пароль. Проверьте раскладку и попробуйте снова.",
+                "Wrong user or password. Check the keyboard layout and try again.",
+            )
         lower.contains("temporarily locked") || lower.contains("rate_limit") ->
-            "Слишком много попыток. Подождите минуту и повторите."
+            AppLanguage.t(
+                "Слишком много попыток. Подождите минуту и повторите.",
+                "Too many attempts. Wait a minute and try again.",
+            )
         lower.contains("already exists") || lower.contains("user_exists") ->
-            "Пользователь с таким именем уже существует. Выберите другое имя."
+            AppLanguage.t(
+                "Пользователь с таким именем уже существует. Выберите другое имя.",
+                "A user with this name already exists. Choose another name.",
+            )
         lower.contains("step_up_required") || lower.contains("admin_required") ->
-            "Нужно подтвердить пароль администратора."
+            AppLanguage.t(
+                "Нужно подтвердить пароль администратора.",
+                "Confirm the administrator password.",
+            )
         lower.contains("not found") || lower.contains("unknown_user") ->
-            "Пользователь не найден."
-        lower.contains("password") && lower.contains("8") -> "Пароль должен содержать минимум 8 символов."
+            AppLanguage.t("Пользователь не найден.", "User not found.")
+        lower.contains("password") && lower.contains("8") ->
+            AppLanguage.t(
+                "Пароль должен содержать минимум 8 символов.",
+                "The password must contain at least 8 characters.",
+            )
         lower.contains("unable to resolve host") || lower.contains("llm_unavailable") ||
             lower.contains("connection") || lower.contains("timeout") ->
-            "Сервер временно недоступен. Проверьте Wi-Fi и повторите попытку."
+            AppLanguage.t(
+                "Сервер временно недоступен. Проверьте Wi-Fi и повторите попытку.",
+                "The server is temporarily unavailable. Check Wi-Fi and try again.",
+            )
         lower.contains("llm_budget") || lower.contains("limit") ->
-            "Лимит языковой модели исчерпан. Попробуйте позже."
-        raw.isBlank() -> "Не удалось выполнить действие. Повторите попытку."
+            AppLanguage.t(
+                "Лимит языковой модели исчерпан. Попробуйте позже.",
+                "The language model limit is exhausted. Try again later.",
+            )
+        raw.isBlank() ->
+            AppLanguage.t(
+                "Не удалось выполнить действие. Повторите попытку.",
+                "The action failed. Try again.",
+            )
         else -> raw
     }
 }
 
 /** Human-readable mode/model/connection line; never exposes internal intent ids. */
 fun llmSummary(status: JsonObject?): String {
-    if (status == null) return "Состояние модели неизвестно"
+    if (status == null) return AppLanguage.t("Состояние модели неизвестно", "Model state is unknown")
     val mode = status["modeLabel"]?.let { runCatching { it.jsonPrimitive.content }.getOrNull() }
         ?: "Интеллектуальный"
     val model = status["model"]?.let { runCatching { it.jsonPrimitive.content }.getOrNull() }.orEmpty()
     val state = status["state"]?.let { runCatching { it.jsonPrimitive.content }.getOrNull() }.orEmpty()
     val stateText = when (state) {
-        "available" -> "модель доступна"
-        "unavailable" -> "модель недоступна"
-        "not_configured" -> "модель не настроена"
-        "quota_exceeded" -> "лимит исчерпан"
-        "offline" -> "офлайн"
-        "test" -> "тестовая модель"
-        else -> "не проверена"
+        "available" -> AppLanguage.t("модель доступна", "model available")
+        "unavailable" -> AppLanguage.t("модель недоступна", "model unavailable")
+        "not_configured" -> AppLanguage.t("модель не настроена", "model not configured")
+        "quota_exceeded" -> AppLanguage.t("лимит исчерпан", "limit exhausted")
+        "offline" -> AppLanguage.t("офлайн", "offline")
+        "test" -> AppLanguage.t("тестовая модель", "test model")
+        else -> AppLanguage.t("не проверена", "not tested")
     }
-    return listOf(mode, model.takeIf { it.isNotBlank() }, stateText)
+    return listOf(AppLanguage.translate(mode), model.takeIf { it.isNotBlank() }, stateText)
         .filterNotNull().joinToString(" • ")
 }
 
@@ -57,9 +83,12 @@ fun llmSummary(status: JsonObject?): String {
 fun llmCheckedAt(status: JsonObject?): String {
     val ts = status?.get("checkedAt")?.let {
         runCatching { it.jsonPrimitive.longOrNull }.getOrNull()
-    } ?: return "Проверка ещё не выполнялась"
+    } ?: return AppLanguage.t("Проверка ещё не выполнялась", "No test has run yet")
     val age = System.currentTimeMillis() - ts
-    val time = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(ts))
-    return if (age <= 10L * 60 * 1000) "Последняя проверка: $time"
-    else "Последняя проверка: $time (устарела)"
+    val time = SimpleDateFormat("HH:mm", AppLanguage.locale()).format(Date(ts))
+    return if (age <= 10L * 60 * 1000) {
+        AppLanguage.t("Последняя проверка: $time", "Last check: $time")
+    } else {
+        AppLanguage.t("Последняя проверка: $time (устарела)", "Last check: $time (stale)")
+    }
 }

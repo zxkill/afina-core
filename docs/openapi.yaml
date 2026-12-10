@@ -328,7 +328,7 @@ components:
       required: [status, version, uptimeS, speechReady, database, tlsPort, httpLoopbackPort]
       properties:
         status: { type: string, enum: [ok] }
-        version: { type: string, example: "CORE-000.2.1/0.2.1" }
+        version: { type: string, example: "CORE-000.3.0/0.3.0" }
         apiVersion: { type: string, example: "1" }
         serverId: { type: string, description: SHA-256 of the TLS certificate }
         uptimeS: { type: integer, format: int64 }

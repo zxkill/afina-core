@@ -3,6 +3,8 @@ package dev.afina.core.app
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import dev.afina.core.i18n.AppLanguage
+import dev.afina.core.i18n.UiLanguage
 import dev.afina.core.ui.DashboardActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -27,6 +29,11 @@ class DashboardOpenReceiver : BroadcastReceiver() {
                     if (intent.getBooleanExtra("enabled", true)) "1" else "0",
                 )
             }
+            ACTION_SET_LANGUAGE -> runCatching {
+                val code = intent.getStringExtra("language") ?: "ru"
+                CoreApp.runtime.store.setSetting("ui_language", code)
+                AppLanguage.set(UiLanguage.from(code))
+            }
             ACTION_SET_TTS -> {
                 val engine = intent.getStringExtra("engine") ?: "silero"
                 val voice = intent.getStringExtra("voice")
@@ -46,6 +53,7 @@ class DashboardOpenReceiver : BroadcastReceiver() {
     companion object {
         const val ACTION_OPEN = "dev.afina.core.OPEN_DASHBOARD"
         const val ACTION_SET_AUTO = "dev.afina.core.SET_DASHBOARD_ON_START"
+        const val ACTION_SET_LANGUAGE = "dev.afina.core.SET_LANGUAGE"
         const val ACTION_SET_TTS = "dev.afina.core.SET_TTS_ENGINE"
     }
 }

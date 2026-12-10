@@ -12,6 +12,7 @@ import androidx.core.content.ContextCompat
 import dev.afina.core.app.AssistantService
 import dev.afina.core.app.CoreApp
 import dev.afina.core.app.LocalApi
+import dev.afina.core.i18n.LocalizedContent
 
 class ProductActivity : ComponentActivity() {
     private lateinit var api: LocalApi
@@ -51,15 +52,17 @@ class ProductActivity : ComponentActivity() {
         }
         setContent {
             CompanionTheme {
-                CompanionRoot(
-                    runtime = CoreApp.runtime,
-                    api = api,
-                    confirmDevice = ::confirmDevice,
-                    onRequestMic = { requestPermissions() },
-                    forceOnboarding = forceOnboarding,
-                    initialTab = initialTab,
-                    initialPage = openPage,
-                )
+                LocalizedContent {
+                    CompanionRoot(
+                        runtime = CoreApp.runtime,
+                        api = api,
+                        confirmDevice = ::confirmDevice,
+                        onRequestMic = { requestPermissions() },
+                        forceOnboarding = forceOnboarding,
+                        initialTab = initialTab,
+                        initialPage = openPage,
+                    )
+                }
             }
         }
     }
