@@ -3,6 +3,13 @@
 Все заметные изменения Афины Core. Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версии соответствуют тегам GitHub Releases.
 
+## [0.3.1] — 2026-12-11
+
+- Дополнен английский интерфейс: встроенные модули, подсказки VAD, локальный
+  синтез, голос Ксении и текст проверки голоса.
+- Исправлены английские единицы измерения и подписи состояния.
+- Схема БД и API не изменились.
+
 ## [0.3.0] — 2026-12-11
 
 - Русский и английский интерфейс с переключением в **Возможности → Язык
@@ -45,6 +52,7 @@
 - Автоматическая загрузка речевых моделей, Silero TTS и GigaAM ASR.
 - TLS-сопряжение, локальный HTTPS-сервер и API для клиентов.
 
+[0.3.1]: https://github.com/zxkill/afina-core/releases/tag/v0.3.1
 [0.3.0]: https://github.com/zxkill/afina-core/releases/tag/v0.3.0
 [0.2.1]: https://github.com/zxkill/afina-core/releases/tag/v0.2.1
 [0.2.0]: https://github.com/zxkill/afina-core/releases/tag/v0.2.0

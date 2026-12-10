@@ -9,7 +9,9 @@ import java.util.Locale
  */
 internal object UiTranslations {
     private val exact: Map<String, String> = mapOf(
+        "Гц" to "Hz",
         "да" to "yes",
+        "мс" to "ms",
         "ДОМ" to "HOME",
         "Дом" to "Home",
         "нет" to "no",
@@ -43,6 +45,7 @@ internal object UiTranslations {
         "Слово" to "Word",
         "Сэмпл" to "Sample",
         "Этапы" to "Stages",
+        "голос" to "voice",
         "задач" to "tasks",
         "лимит" to "limit",
         "почта" to "mail",
@@ -84,6 +87,8 @@ internal object UiTranslations {
         "Токены" to "Tokens",
         "готова" to "ready",
         "готово" to "ready",
+        "движок" to "engine",
+        "модель" to "model",
         "офлайн" to "offline",
         "ошибок" to "errors",
         "+10 мин" to "+10 min",
@@ -126,7 +131,7 @@ internal object UiTranslations {
         "Отменить" to "Cancel",
         "Проверка" to "Check",
         "Работает" to "Running",
-        "включена" to "included",
+        "включена" to "on",
         "на связи" to "in touch",
         "не задан" to "not specified",
         "✓ 24 кГц" to "✓ 24 kHz",
@@ -209,6 +214,7 @@ internal object UiTranslations {
         "✓ Локальный" to "✓ Local",
         "DNS-проверка" to "DNS check",
         "Безопасность" to "Security",
+        "Время и дата" to "Time and date",
         "Другая фраза" to "Another phrase",
         "Магнитогорск" to "Magnitogorsk",
         "НЕ ПРОВЕРЕНА" to "NOT VERIFIED",
@@ -221,6 +227,7 @@ internal object UiTranslations {
         "Произношение" to "Pronunciation",
         "Речь и голос" to "Speech and voice",
         "Смена пароля" to "Change password",
+        "Этот телефон" to "This phone",
         "не настроена" to "not configured",
         "не проверена" to "not tested",
         "RuVoice (фон)" to "RuVoice (background)",
@@ -253,6 +260,7 @@ internal object UiTranslations {
         "Последний сбой" to "Last crash",
         "Проверить сеть" to "Check network",
         "Речевые модели" to "Speech patterns",
+        "Речь не готова" to "Speech is not ready",
         "Текущий пароль" to "Current password",
         "Требуется вход" to "Login required",
         "Факт сохранён." to "Fact preserved.",
@@ -321,16 +329,18 @@ internal object UiTranslations {
         "Функции телефона" to "Phone functions",
         "Что будет дальше" to "What happens next",
         "OAuth не настроен" to "OAuth not configured",
-        "Восстанавливать ё" to "Restore it",
+        "Восстанавливать ё" to "Restore the letter ё",
         "Выйти из аккаунта" to "Log out of your account",
         "Выключить озвучку" to "Disable spoken replies",
         "Голосовые образцы" to "Voice samples",
         "ЖДУ ПОДТВЕРЖДЕНИЯ" to "WAITING FOR CONFIRMATION",
         "Жду подтверждения" to "I'm waiting for confirmation",
+        "Ксения (локально)" to "Kseniya (local)",
         "Микрофон выключен" to "Microphone muted",
         "Ответ остановлен." to "The answer has been stopped.",
         "ПОСЛЕДНИЕ КОМАНДЫ" to "LATEST TEAMS",
         "Панель управления" to "Control panel",
+        "Порог Silero VAD." to "Silero VAD threshold.",
         "Последние команды" to "Latest commands",
         "Проверка пройдена" to "Verification passed",
         "Создать владельца" to "Create owner",
@@ -362,6 +372,7 @@ internal object UiTranslations {
         "Подробнее в Журнале" to "Read more in the Journal",
         "Провайдер не выбран" to "Provider not selected",
         "Проверить reasoning" to "Check reasoning",
+        "Русский или English" to "Russian or English",
         "Сохранить настройки" to "Save settings",
         "Удалить мои образцы" to "Delete my samples",
         "Устройства и доступ" to "Devices and access",
@@ -416,7 +427,7 @@ internal object UiTranslations {
         "Нет доступа к микрофону" to "No microphone access",
         "Пользователь не найден." to "User not found.",
         "Скопировать диагностику" to "Copy diagnostics",
-        "Текст для прослушивания" to "Listening text",
+        "Текст для прослушивания" to "Text to test",
         "Технические подробности" to "Technical details",
         "Удалить образцы голоса?" to "Delete voice samples?",
         "Афина — карточка команды" to "Afina - team card",
@@ -468,6 +479,7 @@ internal object UiTranslations {
         "Пока нет сохранённых записей." to "There are no saved entries yet.",
         "Проверка reasoning провайдера" to "Checking the provider's reasoning",
         "Разрешите доступ к микрофону." to "Allow access to the microphone.",
+        "Языковая модель: не проверена" to "Language model: not tested",
         "Коснитесь сцены, чтобы сказать" to "Touch the scene to speak",
         "Регистрация голосовых образцов" to "Registering Voice Samples",
         "Только технические подробности" to "Technical details only",
@@ -515,6 +527,7 @@ internal object UiTranslations {
         "Запись слишком короткая. Попробуйте ещё раз." to "The entry is too short. Try again.",
         "Настройки и удаление установленных расширений" to "Settings and removal of installed extensions",
         "Подтвердите личность владельца этого телефона" to "Verify the identity of the owner of this phone",
+        "Модели распознавания и синтеза ещё загружаются" to "Recognition and synthesis models are still loading",
         "Мой любимый город — Казань, там очень красиво." to "My favorite city is Kazan, it’s very beautiful there.",
         "Не удалось получить ответ. Попробуйте ещё раз." to "Could not get a response. Try again.",
         "Введите код в клиенте. Он действует две минуты." to "Enter the code in the client. It lasts for two minutes.",
@@ -537,6 +550,7 @@ internal object UiTranslations {
         "Создание доступно администратору после подтверждения пароля." to "Creation is available to the administrator after confirming the password.",
         "Android использует разрешение камеры для управления вспышкой." to "Android uses the camera resolution to control the flash.",
         "Будильники, таймеры, календарь, контакты и разрешения Android" to "Alarms, timers, calendar, contacts and Android permissions",
+        "Сколько первых миллисекунд сегмента отдавать в CTC до решения." to "How many initial milliseconds of a segment to send to CTC before deciding.",
         "AudioRecord открыт. Переключатель выключает микрофон полностью." to "AudioRecord is open. The switch turns off the microphone completely.",
         "Текущая погода и прогноз через Open-Meteo по указанному городу." to "Current weather and forecast via Open-Meteo for a chosen city.",
         "LLM и поиск идут напрямую и не используют системный HTTP-прокси." to "LLM and search go directly and do not use the system HTTP proxy.",
@@ -583,11 +597,24 @@ internal object UiTranslations {
         "Для доступа из интернета опубликуйте сервер через HTTPS с публичным сертификатом (Let's Encrypt или reverse proxy). Клиент принимает такой адрес без локального отпечатка; для локального сервера отпечаток подставляется автоматически." to "To access from the Internet, publish the server via HTTPS with a public certificate (Let's Encrypt or reverse proxy). The client accepts such an address without a local fingerprint; For a local server, the fingerprint is entered automatically.",
     )
 
+    private val units = listOf(
+        Regex("""^(\d+(?:[.,]\d+)?) мс$""") to "ms",
+        Regex("""^(\d+(?:[.,]\d+)?) с$""") to "s",
+        Regex("""^(\d+) Гц$""") to "Hz",
+        Regex("""^(\d+) МБ$""") to "MB",
+        Regex("""^(\d+) модулей$""") to "modules",
+        Regex("""^(\d+) на связи$""") to "connected",
+    )
+
     private val lower: Map<String, String> =
         exact.entries.associate { it.key.lowercase(Locale.ROOT) to it.value }
 
     fun translate(text: String): String {
         if (text.isBlank() || text.none { it in '\u0400'..'\u04FF' }) return text
+        for ((pattern, unit) in units) {
+            val m = pattern.matchEntire(text) ?: continue
+            return m.groupValues[1] + " " + unit
+        }
         exact[text]?.let { return it }
         val key = text.lowercase(Locale.ROOT)
         val found = lower[key] ?: return text

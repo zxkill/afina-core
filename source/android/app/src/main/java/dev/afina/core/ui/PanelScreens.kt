@@ -459,21 +459,21 @@ fun OverviewScreen(
             LastFailureCard(failure, onOpenJournal = onOpenJournal, onOpenPage = onOpenPage)
         }
 
-        PanelCard("Речь", panelYesNo(o.speech["ttsLoaded"]), "Настроить", { onOpenPage("speech") }) {
+        PanelCard("Речь", AppLanguage.translate(panelYesNo(o.speech["ttsLoaded"])), "Настроить", { onOpenPage("speech") }) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                PanelPill("ASR ${panelYesNo(o.speech["asrLoaded"])}",
+                PanelPill("ASR ${AppLanguage.translate(panelYesNo(o.speech["asrLoaded"]))}",
                     if (isPanelTrue(o.speech["asrLoaded"])) panelOkColor() else PanelError)
-                PanelPill("TTS ${panelYesNo(o.speech["ttsLoaded"])}",
+                PanelPill("TTS ${AppLanguage.translate(panelYesNo(o.speech["ttsLoaded"]))}",
                     if (isPanelTrue(o.speech["ttsLoaded"])) panelOkColor() else PanelError)
-                PanelPill("Голос ${panelYesNo(o.speech["speakerLoaded"])}",
+                PanelPill("${AppLanguage.t("Голос", "Voice")} ${AppLanguage.translate(panelYesNo(o.speech["speakerLoaded"]))}",
                     if (isPanelTrue(o.speech["speakerLoaded"])) panelOkColor() else PanelWarn)
             }
             Text(
                 listOfNotNull(
-                    o.speech["engine"]?.takeIf { it.isNotBlank() }?.let { "движок $it" },
-                    o.speech["model"]?.takeIf { it.isNotBlank() }?.let { "модель $it" },
-                    o.speech["voice"]?.takeIf { it.isNotBlank() }?.let { "голос $it" },
-                    o.speech["sampleRate"]?.takeIf { it.isNotBlank() }?.let { "$it Гц" },
+                    o.speech["engine"]?.takeIf { it.isNotBlank() }?.let { "${AppLanguage.t("движок", "engine")} $it" },
+                    o.speech["model"]?.takeIf { it.isNotBlank() }?.let { "${AppLanguage.t("модель", "model")} $it" },
+                    o.speech["voice"]?.takeIf { it.isNotBlank() }?.let { "${AppLanguage.t("голос", "voice")} $it" },
+                    o.speech["sampleRate"]?.takeIf { it.isNotBlank() }?.let { "$it ${AppLanguage.t("Гц", "Hz")}" },
                 ).joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

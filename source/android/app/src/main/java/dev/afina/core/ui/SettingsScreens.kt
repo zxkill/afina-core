@@ -172,7 +172,14 @@ private fun SpeechSettingsScreen(runtime: AssistantRuntime, message: (String) ->
     var status by remember { mutableStateOf<JsonObject?>(gateway.statusJson()) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    var testText by remember { mutableStateOf("Привет! Это проверка голоса Компаньона.") }
+    var testText by remember {
+        mutableStateOf(
+            AppLanguage.t(
+                "Привет! Это проверка голоса Компаньона.",
+                "Hello! This is a voice test.",
+            ),
+        )
+    }
     var dictFrom by remember { mutableStateOf("") }
     var dictTo by remember { mutableStateOf("") }
 
@@ -270,8 +277,12 @@ private fun SpeechSettingsScreen(runtime: AssistantRuntime, message: (String) ->
             ) { Text(if (config.engine == "silero") "✓ RuVoice" else "RuVoice (фон)") }
         }
         Text(
-            "Локальный синтез идёт в процессе приложения и получает все ядра дашборда. " +
-                "Модель лежит в files/models/tts/silero-local. RuVoice остаётся запасным вариантом.",
+            AppLanguage.t(
+                "Локальный синтез идёт в процессе приложения и получает все ядра дашборда. " +
+                    "Модель лежит в files/models/tts/silero-local. RuVoice остаётся запасным вариантом.",
+                "Local synthesis runs inside the app and uses all dashboard cores. " +
+                    "The model lives in files/models/tts/silero-local. RuVoice remains the fallback.",
+            ),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -1588,8 +1599,12 @@ private fun WakeSettingsScreen(runtime: AssistantRuntime, message: (String) -> U
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         Text("Голосовая активация", style = MaterialTheme.typography.headlineMedium)
         Text(
-            "Афина слушает только на дашборде. Незнакомый голос не получает сигнал и ответ. " +
-                "Аудио живёт только в памяти и не пишется на диск.",
+            AppLanguage.t(
+                "Афина слушает только на дашборде. Незнакомый голос не получает сигнал и ответ. " +
+                    "Аудио живёт только в памяти и не пишется на диск.",
+                "Afina listens only on the dashboard. An unknown voice gets no signal and no answer. " +
+                    "Audio lives only in memory and is never written to disk.",
+            ),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(12.dp))
