@@ -1,0 +1,113 @@
+{
+  "files": [
+    {
+      "path": "asr/gigaam_v4_ctc/model.int8.onnx",
+      "url": "https://huggingface.co/ai-babai/gigaam-v4-onnx/resolve/d39e2a200f596315acef7003d246b65a73e9a327/ctc-e2e/model.int8.onnx",
+      "size": 242080937,
+      "sha256": "0f61ec8ca69517cb68e24531c5000053b80ab84cf7071cc294571edfae493462"
+    },
+    {
+      "path": "asr/gigaam_v4_ctc/tokens.txt",
+      "url": "https://huggingface.co/ai-babai/gigaam-v4-onnx/resolve/d39e2a200f596315acef7003d246b65a73e9a327/ctc-e2e/tokens.txt",
+      "size": 843,
+      "sha256": "c6a37fab667d53c37e66835c90083808daa116c3993c5e93ce518b5a3896de6e"
+    },
+    {
+      "path": "speaker/campplus.onnx",
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx",
+      "size": 28281139,
+      "sha256": "e6af4d4c444f3dab01d991bb9b7d5af98eb979e329f6c8880a19d5553561ed25"
+    },
+    {
+      "path": "speaker/nemo_speakernet.onnx",
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/nemo_en_speakerverification_speakernet.onnx",
+      "size": 23411863,
+      "sha256": "d204dc8aac0014b8543f05fc8e310510c7022bc65b6452c203ec205ef7a66b23"
+    },
+    {
+      "path": "speaker/silero_vad_v5.onnx",
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad_v5.onnx",
+      "size": 2313101,
+      "sha256": "6b99cbfd39246b6706f98ec13c7c50c6b299181f2474fa05cbc8046acc274396"
+    },
+    {
+      "path": "asr/streaming/tokens.e2e.txt",
+      "url": "https://huggingface.co/ai-babai/gigaam-v4-onnx/resolve/b383b237364db47ff2e0682cde51be5396c97b7b/rnnt-streaming-640ms/tokens.e2e.txt",
+      "size": 9982,
+      "sha256": "4af4f59269ff664ea6a55838b12fa0cb5e07bd5e019202b4d38b3fbc9275e923"
+    },
+    {
+      "path": "asr/streaming/v4_rnnt_640ms_stream_step.int8.onnx",
+      "url": "https://huggingface.co/ai-babai/gigaam-v4-onnx/resolve/d39e2a200f596315acef7003d246b65a73e9a327/rnnt-streaming-640ms/v4_rnnt_640ms_stream_step.int8.onnx",
+      "size": 241144602,
+      "sha256": "c0eb2185b884ceaef5f0ab79d01f6032591577f1aabbf04b85e7e157436ed69c"
+    },
+    {
+      "path": "asr/streaming/v4_rnnt_640ms_e2e_decoder.onnx",
+      "url": "https://huggingface.co/ai-babai/gigaam-v4-onnx/resolve/d39e2a200f596315acef7003d246b65a73e9a327/rnnt-streaming-640ms/v4_rnnt_640ms_e2e_decoder.onnx",
+      "size": 4599971,
+      "sha256": "9d670e5d65660991c9b4bc634ebbbb1833b7ae2e591bcdf02b64087742fc9012"
+    },
+    {
+      "path": "asr/streaming/v4_rnnt_640ms_e2e_joint.onnx",
+      "url": "https://huggingface.co/ai-babai/gigaam-v4-onnx/resolve/d39e2a200f596315acef7003d246b65a73e9a327/rnnt-streaming-640ms/v4_rnnt_640ms_e2e_joint.onnx",
+      "size": 2712939,
+      "sha256": "2562c6928dddd340910e8fec75094417d7cbadea7dcea7d4df99892397a19cff"
+    },
+    {
+      "path": "asr/streaming/v4_rnnt_640ms_stream_frontend.onnx",
+      "url": "https://huggingface.co/ai-babai/gigaam-v4-onnx/resolve/d39e2a200f596315acef7003d246b65a73e9a327/rnnt-streaming-640ms/v4_rnnt_640ms_stream_frontend.onnx",
+      "size": 3228803,
+      "sha256": "ace0f495c4f57cf8c09e1c961e7b811693b26066627bd7e2dddb46548fe2a570"
+    }
+  ],
+  "silero": {
+    "url": "https://github.com/kost-t-human/ruvoice-tts/releases/download/v1.1.4/ruvoice-tts-1.1.4.apk",
+    "size": 243722082,
+    "sha256": "aca57286598c80e17abc6f39a51d8da953c1904cec74e32f0cb066dc4d5eab6f",
+    "files": [
+      {
+        "path": "tts/silero-local/accentor.ptl",
+        "entry": "assets/silero/accentor.ptl",
+        "size": 11002183,
+        "sha256": "0b727755cbc9efb79852528561fcedc5543c627a611811d32c66f5a1b71ba9b1"
+      },
+      {
+        "path": "tts/silero-local/backbone.pte",
+        "entry": "assets/silero/backbone.pte",
+        "size": 53380480,
+        "sha256": "918857ab408fa8e571b5de17a6ecd4dd1f4355b6b32cee2dc3f1780c70081313"
+      },
+      {
+        "path": "tts/silero-local/head.ptl",
+        "entry": "assets/silero/head.ptl",
+        "size": 4961893,
+        "sha256": "2b3c6fa3231fff2b2aaabe54292968906e2422593b965744fbddfa8931a62208"
+      },
+      {
+        "path": "tts/silero-local/homo.ptl",
+        "entry": "assets/silero/homo.ptl",
+        "size": 48930791,
+        "sha256": "19b41493034aaf9e85ac6904634fefc417d39746d9b9a522221e1c825fc53e75"
+      },
+      {
+        "path": "tts/silero-local/stress.bin",
+        "entry": "assets/silero/stress.bin",
+        "size": 8362978,
+        "sha256": "aab5b604e04f4311ab9d678eb584c982a0ed8778bd98f90a4b65e863b19e572d"
+      },
+      {
+        "path": "tts/silero-local/tts_mel.ptl",
+        "entry": "assets/silero/tts_mel.ptl",
+        "size": 28314221,
+        "sha256": "72cc776394834fa3ec23a3657b5becd5004217b8403e604f4a0dbe64a909662f"
+      },
+      {
+        "path": "tts/silero-local/morph.bin",
+        "entry": "assets/morph.bin",
+        "size": 13275912,
+        "sha256": "c865d5c253181ae605a01e4af3e10443e3e655af119edebc37f32953d52ca63d"
+      }
+    ]
+  }
+}

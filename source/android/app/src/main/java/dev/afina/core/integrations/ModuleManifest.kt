@@ -1,0 +1,174 @@
+package dev.afina.core.integrations
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+
+/**
+ * Module manifest contract, version 1. See docs/INTEGRATIONS.md.
+ *
+ * The same model describes builtin, HTTP, MCP and device modules. The core
+ * never branches on "email" or "weather": it looks up a manifest, validates the
+ * arguments and hands the call to the runtime.
+ */
+@Serializable
+data class ModuleManifest(
+    val manifestVersion: Int = ModuleManifests.MANIFEST_VERSION,
+    val apiVersion: Int = ModuleManifests.API_VERSION,
+    val id: String,
+    val name: String,
+    val version: String,
+    val author: String = "",
+    val description: String = "",
+    val icon: String? = null,
+    val type: String = "builtin",
+    val category: String = "other",
+    val minServerVersion: String? = null,
+    val permissions: List<String> = emptyList(),
+    val tools: List<ToolManifest> = emptyList(),
+    val settings: JsonElement? = null,
+    val auth: JsonElement? = null,
+    val health: HealthSpec? = null,
+    val endpoints: EndpointSpec? = null,
+    /** Builtin-only extension: routed intent id -> tool name. */
+    val intents: Map<String, String> = emptyMap(),
+    val official: Boolean = false,
+    /** Optional modules can start disabled until the user enables them. */
+    val defaultEnabled: Boolean = true,
+)
+
+@Serializable
+data class ToolManifest(
+    val name: String,
+    val description: String = "",
+    val args: JsonElement? = null,
+    val result: JsonElement? = null,
+    /** never | always | sensitive */
+    val confirmation: String = "never",
+    val permissions: List<String> = emptyList(),
+    val timeoutMs: Long? = null,
+    /** HTTP extension: {"method":"POST","path":"/notes"}. */
+    val http: JsonObject? = null,
+)
+
+@Serializable
+data class HealthSpec(val path: String = "/health", val timeoutMs: Long = 3000)
+
+@Serializable
+data class EndpointSpec(val baseUrl: String = "", val allowedHosts: List<String> = emptyList())
+
+data class ManifestValidation(
+    val errors: List<String> = emptyList(),
+    val warnings: List<String> = emptyList(),
+) {
+    val ok: Boolean get() = errors.isEmpty()
+}
+
+object ModuleManifests {
+    const val MANIFEST_VERSION = 1
+    const val API_VERSION = 1
+
+    val json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+        explicitNulls = false
+        prettyPrint = false
+    }
+
+    private val idPattern = Regex("^[a-z0-9][a-z0-9._-]{1,63}$")
+    private val versionPattern = Regex("^\\d+\\.\\d+\\.\\d+(?:[-+][0-9A-Za-z.-]+)?$")
+    private val toolPattern = Regex("^[a-z][a-z0-9_]*(?:\\.[a-z][a-z0-9_]*)?$")
+    private val scopePattern = Regex("^[a-z][a-z0-9_.*-]{1,48}$")
+    private val allowedTypes = setOf("builtin", "http", "mcp", "device")
+    private val allowedConfirmations = setOf("never", "always", "sensitive")
+
+    fun parse(text: String): ModuleManifest {
+        val root = json.parseToJsonElement(text).jsonObject
+        return json.decodeFromJsonElement(ModuleManifest.serializer(), root)
+    }
+
+    fun validate(m: ModuleManifest): ManifestValidation {
+        val errors = mutableListOf<String>()
+        val warnings = mutableListOf<String>()
+        if (m.manifestVersion != MANIFEST_VERSION) {
+            errors += "unsupported_manifest_version:${m.manifestVersion}"
+        }
+        if (m.apiVersion < 1 || m.apiVersion > API_VERSION) {
+            errors += "unsupported_api_version:${m.apiVersion}"
+        }
+        if (!idPattern.matches(m.id)) errors += "bad_id:${m.id}"
+        if (m.name.isBlank()) errors += "name_required"
+        if (!versionPattern.matches(m.version)) errors += "bad_version:${m.version}"
+        if (m.type !in allowedTypes) errors += "unsupported_type:${m.type}"
+        if (m.category.isBlank()) warnings += "category_empty"
+        if (m.description.isBlank()) warnings += "description_empty"
+        if (m.tools.isEmpty()) errors += "tools_required"
+        if (m.tools.map { it.name }.distinct().size != m.tools.size) errors += "duplicate_tool_name"
+        for (tool in m.tools) {
+            if (!toolPattern.matches(tool.name)) errors += "bad_tool_name:${tool.name}"
+            if (tool.confirmation !in allowedConfirmations) {
+                errors += "bad_confirmation:${tool.name}:${tool.confirmation}"
+            }
+            if (tool.timeoutMs != null && tool.timeoutMs !in 500..30_000) {
+                errors += "bad_timeout:${tool.name}"
+            }
+            val schema = tool.args
+            if (schema != null) {
+                val obj = schema as? JsonObject
+                if (obj == null) {
+                    errors += "bad_args_schema:${tool.name}"
+                } else {
+                    val type = (obj["type"] as? JsonPrimitive)?.content
+                    if (type != "object") errors += "args_schema_not_object:${tool.name}"
+                }
+            }
+        }
+        for (scope in m.permissions + m.tools.flatMap { it.permissions }) {
+            if (!scopePattern.matches(scope)) errors += "bad_permission:$scope"
+        }
+        m.minServerVersion?.let {
+            if (!versionPattern.matches(it)) errors += "bad_min_server_version:$it"
+        }
+        m.health?.let {
+            if (it.timeoutMs !in 500..30_000) errors += "bad_health_timeout"
+        }
+        if (m.type == "http") {
+            val base = m.endpoints?.baseUrl.orEmpty()
+            if (base.isBlank()) warnings += "http_base_url_missing"
+            if (base.isNotBlank() && !base.startsWith("https://")) {
+                warnings += "http_base_url_not_https"
+            }
+            if (m.endpoints?.allowedHosts.isNullOrEmpty() && base.isNotBlank()) {
+                warnings += "allowed_hosts_missing"
+            }
+        }
+        if (m.type == "builtin" && m.intents.values.any { name -> m.tools.none { it.name == name } }) {
+            errors += "intent_points_to_unknown_tool"
+        }
+        return ManifestValidation(errors.distinct(), warnings.distinct())
+    }
+
+    fun requireValid(m: ModuleManifest): ModuleManifest {
+        val v = validate(m)
+        require(v.ok) { "invalid module manifest ${m.id}: ${v.errors.joinToString(", ")}" }
+        return m
+    }
+
+    fun toJson(m: ModuleManifest): JsonObject =
+        json.encodeToJsonElement(ModuleManifest.serializer(), m).jsonObject
+
+    fun riskOf(m: ModuleManifest): dev.afina.core.model.Risk {
+        val scopes = m.permissions + m.tools.flatMap { it.permissions }
+        return when {
+            scopes.any { it.contains("delete") } -> dev.afina.core.model.Risk.MEDIUM
+            scopes.any { it.contains("write") } -> dev.afina.core.model.Risk.MEDIUM
+            scopes.any { it.contains("control") } -> dev.afina.core.model.Risk.MEDIUM
+            else -> dev.afina.core.model.Risk.LOW
+        }
+    }
+}

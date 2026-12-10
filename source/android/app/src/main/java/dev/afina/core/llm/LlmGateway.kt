@@ -1,0 +1,1186 @@
+﻿package dev.afina.core.llm
+
+import android.util.Log
+
+import dev.afina.core.model.SkillMetadata
+import dev.afina.core.model.ToolMetadata
+import dev.afina.core.observability.MetricsRegistry
+import dev.afina.core.storage.CoreStore
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.*
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.net.HttpURLConnection
+import java.net.Proxy
+import java.net.URL
+import java.util.UUID
+
+@Serializable
+data class LlmProviderConfig(
+    val id: String,
+    val name: String = "",
+    val type: String = "openai",
+    val vendor: String = "custom",
+    val baseUrl: String = "https://api.openai.com/v1",
+    val model: String = "gpt-4o-mini",
+    val apiKey: String = "",
+    val apiKey2: String = "",
+    /** Free gateway profiles work without an API key. */
+    val requiresApiKey: Boolean = true,
+    val headers: Map<String, String> = emptyMap(),
+    val maxContextTokens: Int = 32_000,
+    val maxOutputTokens: Int = 800,
+    val temperature: Double = 0.4,
+    val reasoningEffort: String = "",
+    val supportsStreaming: Boolean = true,
+    val supportsTools: Boolean = true,
+    val supportsStructuredOutput: Boolean = false,
+    val connectTimeoutMs: Int = 15_000,
+    val readTimeoutMs: Int = 60_000,
+    val usageUrl: String = "",
+    val inputUsdPer1M: Double = 0.15,
+    val outputUsdPer1M: Double = 0.60,
+    val enabled: Boolean = true,
+    val lastCheckStatus: String = "untested",
+    val lastCheckAt: Long? = null,
+    val lastError: String = "",
+)
+
+/**
+ * Provider profiles that ship with the server. Kilo's free router needs no
+ * account or API key; it is the out-of-box default. Users may add their own
+ * provider and key later.
+ */
+object BuiltinProviders {
+    const val KILO_FREE_ID = "kilo-free"
+    const val POLLINATIONS_FREE_ID = "pollinations-free"
+
+    val kiloFree = LlmProviderConfig(
+        id = KILO_FREE_ID,
+        name = "Kilo Auto Free",
+        type = "openai",
+        vendor = "kilo",
+        baseUrl = "https://api.kilo.ai/api/gateway",
+        model = "kilo-auto/free",
+        apiKey = "",
+        apiKey2 = "",
+        requiresApiKey = false,
+        maxContextTokens = 256_000,
+        maxOutputTokens = 2_048,
+        temperature = 0.4,
+        supportsStreaming = true,
+        supportsTools = true,
+        inputUsdPer1M = 0.0,
+        outputUsdPer1M = 0.0,
+        enabled = true,
+    )
+
+    val pollinationsFree = LlmProviderConfig(
+        id = POLLINATIONS_FREE_ID,
+        name = "Pollinations Free",
+        type = "openai",
+        vendor = "pollinations",
+        baseUrl = "https://text.pollinations.ai/openai/v1",
+        model = "openai-fast",
+        apiKey = "",
+        apiKey2 = "",
+        requiresApiKey = false,
+        maxContextTokens = 128_000,
+        maxOutputTokens = 2_048,
+        temperature = 0.4,
+        supportsStreaming = true,
+        supportsTools = true,
+        inputUsdPer1M = 0.0,
+        outputUsdPer1M = 0.0,
+        enabled = true,
+    )
+}
+
+@Serializable
+data class LlmConfig(
+    val enabled: Boolean = true,
+    val providers: List<LlmProviderConfig> = listOf(
+        BuiltinProviders.kiloFree,
+        BuiltinProviders.pollinationsFree,
+        LlmProviderConfig(id = "mock", name = "Mock", type = "mock", vendor = "mock", model = "mock-core-1", enabled = true),
+    ),
+    val defaultProviderId: String = BuiltinProviders.KILO_FREE_ID,
+    val fallbackProviderId: String? = BuiltinProviders.POLLINATIONS_FREE_ID,
+    val taskProfiles: Map<String, String> = emptyMap(),
+    val dailyLimitUsd: Double = 1.0,
+    val monthlyLimitUsd: Double = 10.0,
+    val userDailyLimitUsd: Double = 0.5,
+    val backgroundDailyLimitUsd: Double = 0.5,
+    val maxInputChars: Int = 8000,
+    val maxOutputTokens: Int = 800,
+    val temperature: Double = 0.4,
+    val maxAgentIterations: Int = 6,
+    val maxAgentToolCalls: Int = 8,
+    val maxParallelTools: Int = 4,
+    val agentTimeoutMs: Int = 120_000,
+    val maxToolResultChars: Int = 6000,
+    val mode: String = "normal",
+    val reasoningMode: String = "auto",
+)
+
+@Serializable
+data class LlmToolCall(val id: String, val name: String, val argumentsJson: String)
+
+@Serializable
+data class LlmMessage(
+    val role: String,
+    val content: String,
+    val name: String? = null,
+    val toolCallId: String? = null,
+    val toolCalls: List<LlmToolCall> = emptyList(),
+    val reasoningContent: String? = null,
+)
+
+data class LlmResponse(
+    val text: String,
+    val providerId: String,
+    val model: String,
+    val tokensIn: Int = 0,
+    val tokensOut: Int = 0,
+    val costUsd: Double = 0.0,
+    val toolCalls: List<LlmToolCall> = emptyList(),
+    val rawProvider: String = "",
+    val reasoningContent: String? = null,
+    val finishReason: String = "",
+)
+
+class LlmException(val code: String, message: String, val retryable: Boolean = false) : RuntimeException(message)
+
+class LlmBudgetExceeded(message: String) : RuntimeException(message)
+
+/**
+ * Immutable provider selection for one logical task. An agent must not switch
+ * model/profile halfway through a tool protocol just because the global
+ * selection changed. The key itself is never stored here; revocation is
+ * checked against the live encrypted profile before every call.
+ */
+@Serializable
+data class ProviderSnapshot(
+    val providerId: String,
+    val model: String,
+    val vendor: String,
+    val type: String,
+    val baseUrl: String,
+    val temperature: Double,
+    val maxOutputTokens: Int,
+    val maxContextTokens: Int,
+    val reasoningEffort: String,
+    val supportsStreaming: Boolean,
+    val supportsTools: Boolean,
+    val configVersion: String,
+    val dailyLimitUsd: Double,
+    val monthlyLimitUsd: Double,
+    val userDailyLimitUsd: Double,
+    val backgroundDailyLimitUsd: Double,
+    val maxIterations: Int,
+    val maxToolCalls: Int,
+    val maxParallelTools: Int,
+    val maxToolResultChars: Int,
+    val agentTimeoutMs: Int,
+    val fallbackAllowed: Boolean = false,
+    val mode: String = "normal",
+)
+
+/**
+ * Vendor-neutral cloud LLM gateway. One real OpenAI-compatible adapter, one
+ * deterministic mock/test provider. Keys are encrypted in SQLite and are never
+ * returned by the configuration API or written to logs.
+ */
+class LlmGateway(
+    private val store: CoreStore,
+    private val metrics: MetricsRegistry,
+) {
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; explicitNulls = false }
+    @Volatile private var config: LlmConfig = loadConfig()
+    private val budget = BudgetManager(store)
+    private val lastReasoning = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val lastUsage = java.util.concurrent.ConcurrentHashMap<String, Pair<Int, Int>>()
+    private val keyStates = java.util.concurrent.ConcurrentHashMap<String, KeyState>()
+
+    private data class KeyState(
+        var active: Int = 0,
+        val cooldownUntil: MutableMap<Int, Long> = java.util.concurrent.ConcurrentHashMap(),
+    )
+
+    private fun activeKeyIndex(profileId: String): Int =
+        keyStates[profileId]?.active
+            ?: store.getSetting("llm_key_active_$profileId")?.toIntOrNull()
+            ?: 0
+
+    /**
+     * Cloud LLM calls must not inherit a stale phone-wide HTTP proxy. A direct
+     * socket still uses the OS VPN/Wi-Fi path and normal TLS verification; it
+     * only opts out of the HTTP proxy setting that pointed at the PC.
+     */
+    private fun directConnection(url: URL): HttpURLConnection =
+        (url.openConnection(Proxy.NO_PROXY) as HttpURLConnection)
+
+    private fun HttpURLConnection.auth(p: LlmProviderConfig) {
+        if (p.apiKey.isNotBlank()) setRequestProperty("Authorization", "Bearer ${p.apiKey}")
+    }
+
+    fun currentConfig(): LlmConfig = config
+
+    fun reasoningFor(requestId: String): String {
+        val exact = lastReasoning[requestId]
+        if (exact != null) return exact
+        return lastReasoning.entries.firstOrNull { it.key.startsWith("$requestId#") }?.value.orEmpty()
+    }
+
+    /**
+     * Real provider probe for the four requested effort labels. It uses the
+     * active profile/key but never changes it; each call is one small request.
+     */
+    suspend fun reasoningProbe(): List<Map<String, Any?>> = withContext(Dispatchers.IO) {
+        val prompt = "Ответь одним коротким предложением: почему небо синее?"
+        val out = mutableListOf<Map<String, Any?>>()
+        for (mode in listOf("off", "low", "medium", "high")) {
+            val t0 = System.nanoTime()
+            var firstToken: Long? = null
+            var textChars = 0
+            var reasoningChars = 0
+            val requestId = "reasoning-probe-${mode}-${System.nanoTime()}"
+            try {
+                val response = complete(
+                    messages = listOf(LlmMessage("user", prompt)),
+                    requestId = requestId,
+                    onDelta = { piece ->
+                        if (firstToken == null) firstToken = (System.nanoTime() - t0) / 1_000_000
+                        textChars += piece.length
+                    },
+                    onReasoning = { reasoningChars += it.length },
+                    userId = null,
+                    category = "dialog",
+                    sessionId = "sess_reasoning_probe",
+                    reasoningModeOverride = mode,
+                    maxChars = 800,
+                )
+                out += linkedMapOf(
+                    "mode" to mode,
+                    "ok" to true,
+                    "firstTokenMs" to firstToken,
+                    "totalMs" to (System.nanoTime() - t0) / 1_000_000,
+                    "tokensIn" to response.tokensIn,
+                    "tokensOut" to response.tokensOut,
+                    "textChars" to textChars,
+                    "reasoningChars" to reasoningChars,
+                    "finishReason" to response.finishReason,
+                    "text" to response.text.take(180),
+                )
+            } catch (e: Throwable) {
+                out += linkedMapOf(
+                    "mode" to mode,
+                    "ok" to false,
+                    "totalMs" to (System.nanoTime() - t0) / 1_000_000,
+                    "error" to (e.message ?: e.javaClass.simpleName).take(180),
+                )
+            }
+        }
+        out
+    }
+
+    fun usageFor(requestId: String): Pair<Int, Int> {
+        val direct = lastUsage[requestId]
+        if (direct != null) return direct
+        var tin = 0
+        var tout = 0
+        for ((key, value) in lastUsage) {
+            if (key == requestId || key.startsWith("$requestId#")) {
+                tin += value.first
+                tout += value.second
+            }
+        }
+        return tin to tout
+    }
+
+    /** Internal legacy values are normalized; the product exposes three modes. */
+    fun normalizedMode(raw: String = config.mode): String = when (raw) {
+        "economy" -> "economy"
+        "offline" -> "offline"
+        "research", "normal" -> "normal"
+        else -> "normal"
+    }
+
+    fun modeLabel(raw: String = config.mode): String = when (normalizedMode(raw)) {
+        "economy" -> "Экономный"
+        "offline" -> "Офлайн"
+        else -> "Интеллектуальный"
+    }
+
+    fun isOffline(): Boolean = normalizedMode() == "offline"
+
+    /** The profile used for free-form dialogue and the agent loop. */
+    fun activeProvider(): LlmProviderConfig? = providerFor("agent")
+
+    /**
+     * User-facing LLM availability. It reports the last check with its
+     * timestamp; it never claims a stale probe is a live connection.
+     */
+    fun userStatus(now: Long = System.currentTimeMillis()): JsonObject {
+        val p = activeProvider()
+        val today = runCatching { store.llmSpendToday() }.getOrDefault(0.0)
+        val month = runCatching { store.llmSpendMonth() }.getOrDefault(0.0)
+        val quota = config.dailyLimitUsd <= 0.0 || config.monthlyLimitUsd <= 0.0 ||
+            today >= config.dailyLimitUsd || month >= config.monthlyLimitUsd
+        val checkedAt = p?.lastCheckAt
+        val fresh = checkedAt != null && now - checkedAt <= 10L * 60 * 1000
+        val configured = p != null && config.enabled && p.enabled &&
+            p.type != "mock" && p.type != "test" &&
+            hasCredentials(p)
+        val state = when {
+            isOffline() -> "offline"
+            p == null -> "not_configured"
+            p.type == "mock" || p.type == "test" -> "test"
+            !configured -> "not_configured"
+            quota -> "quota_exceeded"
+            p.lastCheckStatus == "ok" && fresh -> "available"
+            p.lastCheckStatus == "error" && fresh -> "unavailable"
+            else -> "unknown"
+        }
+        return buildJsonObject {
+            put("mode", normalizedMode())
+            put("modeLabel", modeLabel())
+            put("reasoningMode", config.reasoningMode)
+            put("providerId", p?.id ?: "")
+            put("model", p?.model ?: "")
+            put("vendor", p?.vendor ?: "")
+            put("configured", configured)
+            put("keyCount", listOf(p?.apiKey.orEmpty(), p?.apiKey2.orEmpty()).count { it.isNotBlank() })
+            put("activeKeyIndex", ((p?.id?.let { activeKeyIndex(it) } ?: 0) + 1))
+            put("state", state)
+            put("checkedAt", checkedAt)
+            put("lastError", p?.lastError?.take(200) ?: "")
+            put("spendToday", today)
+            put("spendMonth", month)
+            put("dailyLimitUsd", config.dailyLimitUsd)
+            put("monthlyLimitUsd", config.monthlyLimitUsd)
+        }
+    }
+
+    /** A one-shot, budgeted check used by the settings button. */
+    suspend fun checkActive(): Map<String, Any?> {
+        val p = activeProvider() ?: return mapOf("ok" to false, "error" to "Модель не настроена")
+        val result = testProfile(p.id, "Ответь одним словом: работает")
+        return result + mapOf("mode" to normalizedMode(), "model" to p.model)
+    }
+
+    fun configVersion(): String = java.security.MessageDigest.getInstance("SHA-256")
+        .digest(json.encodeToString(config.copy(providers = config.providers.map { it.copy(apiKey = "", apiKey2 = "") }))
+            .toByteArray())
+        .joinToString("") { "%02x".format(it) }
+        .take(16)
+
+    /** Captures the exact provider and limits for one logical task. */
+    fun snapshot(category: String = "agent", profileOverride: String? = null): ProviderSnapshot? {
+        val p = providerOverride(profileOverride) ?: providerFor(category) ?: return null
+        return ProviderSnapshot(
+            providerId = p.id, model = p.model, vendor = p.vendor, type = p.type,
+            baseUrl = p.baseUrl.trimEnd('/'), temperature = p.temperature,
+            maxOutputTokens = p.maxOutputTokens, maxContextTokens = p.maxContextTokens,
+            reasoningEffort = p.reasoningEffort,
+            supportsStreaming = p.supportsStreaming, supportsTools = p.supportsTools,
+            configVersion = configVersion(),
+            dailyLimitUsd = config.dailyLimitUsd, monthlyLimitUsd = config.monthlyLimitUsd,
+            userDailyLimitUsd = config.userDailyLimitUsd,
+            backgroundDailyLimitUsd = config.backgroundDailyLimitUsd,
+            maxIterations = config.maxAgentIterations, maxToolCalls = config.maxAgentToolCalls,
+            maxParallelTools = config.maxParallelTools, maxToolResultChars = config.maxToolResultChars,
+            agentTimeoutMs = config.agentTimeoutMs,
+            fallbackAllowed = !p.requiresApiKey,
+            mode = config.mode,
+        )
+    }
+
+    fun reload() { config = loadConfig() }
+
+    private fun loadConfig(): LlmConfig {
+        val raw = store.loadLlmConfig()
+        val parsed = if (raw == null) {
+            LlmConfig()
+        } else {
+            try { json.decodeFromString<LlmConfig>(raw) } catch (_: Throwable) { LlmConfig() }
+        }
+        val merged = ensureBuiltinProvider(parsed)
+        val normalized = merged.copy(
+            mode = normalizedMode(merged.mode),
+            reasoningMode = ReasoningPolicy.normalizedMode(merged.reasoningMode),
+        )
+        if (raw == null || normalized != parsed) {
+            runCatching { store.saveLlmConfig(json.encodeToString(normalized)) }
+        }
+        return normalized
+    }
+
+    /**
+     * Kilo Free is shipped, keyless and always available. It becomes the
+     * default until the owner configures and selects another working provider.
+     */
+    private fun ensureBuiltinProvider(cfg: LlmConfig): LlmConfig {
+        val providers = cfg.providers.toMutableList()
+        if (providers.none { it.id == BuiltinProviders.KILO_FREE_ID }) {
+            providers.add(BuiltinProviders.kiloFree)
+        }
+        if (providers.none { it.id == BuiltinProviders.POLLINATIONS_FREE_ID }) {
+            providers.add(BuiltinProviders.pollinationsFree)
+        }
+        if (providers.isEmpty()) providers.add(BuiltinProviders.kiloFree)
+        val selected = providers.firstOrNull { it.id == cfg.defaultProviderId && it.enabled }
+        val selectedUsable = selected != null &&
+            selected.type != "mock" && selected.type != "test" &&
+            (!selected.requiresApiKey || selected.apiKey.isNotBlank() || selected.apiKey2.isNotBlank())
+        val defaultId = if (selectedUsable) cfg.defaultProviderId else BuiltinProviders.KILO_FREE_ID
+        val tasks = cfg.taskProfiles.mapValues { (_, id) ->
+            if (id == "mock" || providers.none { it.id == id }) defaultId else id
+        }
+        val fallback = when {
+            cfg.fallbackProviderId == null || cfg.fallbackProviderId == "mock" ->
+                BuiltinProviders.POLLINATIONS_FREE_ID
+            providers.any { it.id == cfg.fallbackProviderId } -> cfg.fallbackProviderId
+            else -> BuiltinProviders.POLLINATIONS_FREE_ID
+        }
+        return cfg.copy(
+            providers = providers,
+            defaultProviderId = defaultId,
+            fallbackProviderId = fallback,
+            taskProfiles = tasks,
+        )
+    }
+
+    fun updateConfig(newConfig: LlmConfig) {
+        require(newConfig.providers.isNotEmpty()) { "at least one provider is required" }
+        require(newConfig.providers.map { it.id }.toSet().size == newConfig.providers.size) { "duplicate provider id" }
+        val incoming = ensureBuiltinProvider(newConfig)
+        require(incoming.providers.any { it.id == incoming.defaultProviderId }) { "default provider not found" }
+        require(incoming.providers.all { it.type in setOf("openai", "mock", "test") }) { "unsupported provider protocol" }
+        require(incoming.mode in setOf("economy", "normal", "research", "offline")) { "unsupported assistant mode" }
+        require(ReasoningPolicy.normalizedMode(incoming.reasoningMode) in
+            setOf("auto", "off", "low", "medium", "high")) { "unsupported reasoning mode" }
+        require(incoming.taskProfiles.values.all { id -> incoming.providers.any { it.id == id } }) { "task profile not found" }
+        val normalized = incoming.copy(
+            mode = normalizedMode(incoming.mode),
+            reasoningMode = ReasoningPolicy.normalizedMode(incoming.reasoningMode),
+        )
+        config = normalized
+        store.saveLlmConfig(json.encodeToString(normalized))
+        metrics.inc("llm.config_updates")
+    }
+
+    fun publicConfig(): JsonObject = buildJsonObject {
+        put("enabled", config.enabled)
+        put("defaultProviderId", config.defaultProviderId)
+        put("fallbackProviderId", config.fallbackProviderId)
+        put("taskProfiles", buildJsonObject { for ((k, v) in config.taskProfiles) put(k, v) })
+        put("dailyLimitUsd", config.dailyLimitUsd)
+        put("monthlyLimitUsd", config.monthlyLimitUsd)
+        put("userDailyLimitUsd", config.userDailyLimitUsd)
+        put("backgroundDailyLimitUsd", config.backgroundDailyLimitUsd)
+        put("maxInputChars", config.maxInputChars)
+        put("maxOutputTokens", config.maxOutputTokens)
+        put("temperature", config.temperature)
+        put("maxAgentIterations", config.maxAgentIterations)
+        put("maxAgentToolCalls", config.maxAgentToolCalls)
+        put("maxParallelTools", config.maxParallelTools)
+        put("agentTimeoutMs", config.agentTimeoutMs)
+        put("maxToolResultChars", config.maxToolResultChars)
+        put("mode", config.mode)
+        put("reasoningMode", config.reasoningMode)
+        put("providers", buildJsonArray {
+            for (p in config.providers) add(buildJsonObject {
+                put("id", p.id); put("name", p.name); put("type", p.type); put("vendor", p.vendor)
+                put("baseUrl", p.baseUrl); put("model", p.model); put("enabled", p.enabled)
+                put("requiresApiKey", p.requiresApiKey)
+                put("apiKeyConfigured", p.apiKey.isNotBlank())
+                put("apiKey2Configured", p.apiKey2.isNotBlank())
+                put("keyCount", listOf(p.apiKey, p.apiKey2).count { it.isNotBlank() })
+                put("activeKeyIndex", activeKeyIndex(p.id) + 1)
+                put("headerNames", buildJsonArray { p.headers.keys.forEach { add(JsonPrimitive(it)) } })
+                put("maxContextTokens", p.maxContextTokens); put("maxOutputTokens", p.maxOutputTokens)
+                put("temperature", p.temperature); put("reasoningEffort", p.reasoningEffort)
+                put("supportsStreaming", p.supportsStreaming); put("supportsTools", p.supportsTools)
+                put("supportsStructuredOutput", p.supportsStructuredOutput)
+                put("connectTimeoutMs", p.connectTimeoutMs); put("readTimeoutMs", p.readTimeoutMs)
+                put("usageUrl", p.usageUrl)
+                put("inputUsdPer1M", p.inputUsdPer1M); put("outputUsdPer1M", p.outputUsdPer1M)
+                put("lastCheckStatus", p.lastCheckStatus); put("lastCheckAt", p.lastCheckAt)
+                put("lastError", p.lastError.take(300))
+            })
+        })
+    }
+
+    private fun provider(id: String?): LlmProviderConfig? =
+        id?.let { pid -> config.providers.firstOrNull { it.id == pid && it.enabled } }
+
+    private fun providerFor(task: String): LlmProviderConfig? {
+        val id = config.taskProfiles[task]
+            ?: config.taskProfiles["default"]
+            ?: config.defaultProviderId
+        return provider(id) ?: provider(config.defaultProviderId)
+    }
+
+    fun addProfile(profile: LlmProviderConfig): LlmProviderConfig {
+        val id = profile.id.trim()
+        require(id.isNotBlank()) { "profile id required" }
+        require(config.providers.none { it.id == id }) { "profile id already exists" }
+        require(profile.type in setOf("openai", "mock", "test")) { "unsupported protocol" }
+        require(profile.baseUrl.startsWith("https://") || profile.baseUrl.startsWith("http://")) { "base URL must be http(s)" }
+        val saved = profile.copy(id = id, name = profile.name.ifBlank { id })
+        persist(config.copy(providers = config.providers + saved))
+        return saved
+    }
+
+    fun updateProfile(id: String, incoming: LlmProviderConfig): LlmProviderConfig {
+        val old = config.providers.firstOrNull { it.id == id } ?: error("profile not found")
+        require(incoming.type in setOf("openai", "mock", "test")) { "unsupported protocol" }
+        val sameEndpoint = old.baseUrl.trimEnd('/') == incoming.baseUrl.trimEnd('/')
+        val key = when {
+            incoming.apiKey.isNotBlank() -> incoming.apiKey
+            sameEndpoint -> old.apiKey
+            else -> "" // never send an old key to a changed base URL implicitly
+        }
+        val key2 = when {
+            incoming.apiKey2.isNotBlank() -> incoming.apiKey2
+            sameEndpoint -> old.apiKey2
+            else -> ""
+        }
+        val saved = incoming.copy(
+            id = id, name = incoming.name.ifBlank { old.name.ifBlank { id } }, apiKey = key, apiKey2 = key2,
+            requiresApiKey = incoming.requiresApiKey && old.requiresApiKey,
+            lastCheckStatus = "untested", lastCheckAt = null, lastError = "",
+        )
+        persist(config.copy(providers = config.providers.map { if (it.id == id) saved else it }))
+        return saved
+    }
+
+    /** Installs a second encrypted key for the active profile. */
+    fun setSecondaryKey(key: String, profileId: String? = null): Boolean {
+        val id = profileId ?: config.defaultProviderId
+        val trimmed = key.trim()
+        if (trimmed.isBlank()) return false
+        val exists = config.providers.any { it.id == id }
+        if (!exists) return false
+        persist(config.copy(providers = config.providers.map {
+            if (it.id == id) it.copy(apiKey2 = trimmed, lastCheckStatus = "untested", lastCheckAt = null, lastError = "") else it
+        }))
+        keyStates[id] = KeyState()
+        store.setSetting("llm_key_active_$id", "0")
+        metrics.inc("llm.key2_installed")
+        return true
+    }
+
+    fun duplicateProfile(id: String): LlmProviderConfig {
+        val old = config.providers.firstOrNull { it.id == id } ?: error("profile not found")
+        val newId = "$id-copy-" + UUID.randomUUID().toString().take(6)
+        val copy = old.copy(id = newId, name = old.name.ifBlank { id } + " copy")
+        persist(config.copy(providers = config.providers + copy))
+        return copy
+    }
+
+    fun deleteProfile(id: String) {
+        val remaining = config.providers.filterNot { it.id == id }
+        require(remaining.isNotEmpty()) { "cannot delete the last profile" }
+        val default = if (config.defaultProviderId == id) remaining.first().id else config.defaultProviderId
+        val fallback = config.fallbackProviderId?.takeIf { it != id && remaining.any { p -> p.id == it } }
+        val tasks = config.taskProfiles.filterValues { it != id }
+        persist(config.copy(providers = remaining, defaultProviderId = default, fallbackProviderId = fallback, taskProfiles = tasks))
+    }
+
+    fun selectDefault(id: String) {
+        require(config.providers.any { it.id == id }) { "profile not found" }
+        persist(config.copy(defaultProviderId = id))
+    }
+
+    fun selectFallback(id: String?) {
+        if (id != null) require(config.providers.any { it.id == id }) { "profile not found" }
+        persist(config.copy(fallbackProviderId = id))
+    }
+
+    fun assignTask(task: String, id: String?) {
+        if (id != null) require(config.providers.any { it.id == id }) { "profile not found" }
+        val map = config.taskProfiles.toMutableMap()
+        if (id == null) map.remove(task) else map[task] = id
+        persist(config.copy(taskProfiles = map))
+    }
+
+    private fun persist(next: LlmConfig) {
+        updateConfig(next)
+    }
+
+    suspend fun testProfile(id: String, prompt: String = "Ответь одним словом: работает", stream: Boolean = false): Map<String, Any?> {
+        val p = providerOverride(id) ?: return mapOf("ok" to false, "error" to "profile not found")
+        val t0 = System.nanoTime()
+        var firstDeltaAt = 0L
+        var chunks = 0
+        var chunksChars = 0
+        val onDelta: ((String) -> Unit)? = if (stream && p.supportsStreaming) { piece ->
+            if (firstDeltaAt == 0L) firstDeltaAt = System.nanoTime()
+            chunks++
+            chunksChars += piece.length
+        } else null
+        return try {
+            val response = complete(listOf(LlmMessage("user", prompt)), "probe-" + UUID.randomUUID(),
+                category = "probe", profileOverride = id, sessionId = "probe-${p.vendor}-${p.id}",
+                onDelta = onDelta)
+            val latency = (System.nanoTime() - t0) / 1e6
+            updateCheck(id, "ok", null)
+            mapOf("ok" to true, "latencyMs" to latency, "providerId" to id, "model" to p.model,
+                "text" to response.text.take(120), "tokensIn" to response.tokensIn, "tokensOut" to response.tokensOut,
+                "streamed" to (onDelta != null), "chunks" to chunks, "chunkChars" to chunksChars,
+                "firstDeltaMs" to if (firstDeltaAt == 0L) null else (firstDeltaAt - t0) / 1e6,
+                "reasoningChars" to (response.reasoningContent?.length ?: 0),
+                "finishReason" to response.finishReason)
+        } catch (e: Throwable) {
+            val latency = (System.nanoTime() - t0) / 1e6
+            val msg = (e.message ?: e.javaClass.simpleName).take(300)
+            updateCheck(id, "error", msg)
+            mapOf("ok" to false, "latencyMs" to latency, "providerId" to id, "error" to msg)
+        }
+    }
+
+    private fun updateCheck(id: String, status: String, error: String?) {
+        val now = System.currentTimeMillis()
+        persist(config.copy(providers = config.providers.map {
+            if (it.id == id) it.copy(lastCheckStatus = status, lastCheckAt = now, lastError = error ?: "") else it
+        }))
+    }
+
+    suspend fun listModels(id: String): List<String> = withContext(Dispatchers.IO) {
+        val p = providerOverride(id) ?: error("profile not found")
+        if (p.type == "mock" || p.type == "test") return@withContext listOf(p.model)
+        val conn = directConnection(URL(p.baseUrl.trimEnd('/') + "/models")).apply {
+            requestMethod = "GET"; connectTimeout = p.connectTimeoutMs; readTimeout = p.readTimeoutMs
+            setRequestProperty("User-Agent", "AfinaPersonalAssistant/2.2")
+            for ((k, v) in p.headers) if (k.lowercase() !in setOf("authorization", "user-agent")) setRequestProperty(k, v)
+            auth(p)
+        }
+        try {
+            val code = conn.responseCode
+            if (code !in 200..299) throw LlmException("http_$code", "models HTTP $code")
+            val root = json.parseToJsonElement(conn.inputStream.bufferedReader().use { it.readText() }).jsonObject
+            val data = root["data"]?.jsonArray ?: root["models"]?.jsonArray ?: return@withContext emptyList()
+            data.mapNotNull { it.jsonObject["id"]?.jsonPrimitive?.contentOrNull }.take(200)
+        } finally { try { conn.disconnect() } catch (_: Throwable) {} }
+    }
+
+    suspend fun providerUsage(id: String): JsonObject = withContext(Dispatchers.IO) {
+        val p = providerOverride(id) ?: error("profile not found")
+        val url = p.usageUrl.ifBlank {
+            if (p.vendor == "opencode_go") "https://opencode.ai/inference/go/v1/usage" else ""
+        }
+        if (url.isBlank()) throw LlmException("usage_unsupported", "usage endpoint is not configured")
+        val conn = directConnection(URL(url)).apply {
+            requestMethod = "GET"; connectTimeout = p.connectTimeoutMs; readTimeout = p.readTimeoutMs
+            setRequestProperty("User-Agent", "AfinaPersonalAssistant/2.2")
+            auth(p)
+        }
+        try {
+            val code = conn.responseCode
+            if (code !in 200..299) throw LlmException("http_$code", "usage HTTP $code")
+            json.parseToJsonElement(conn.inputStream.bufferedReader().use { it.readText() }).jsonObject
+        } finally { try { conn.disconnect() } catch (_: Throwable) {} }
+    }
+
+    fun isCloudConfigured(task: String = "dialog"): Boolean {
+        val p = providerFor(task) ?: return false
+        return config.enabled && p.enabled && p.type != "mock" && p.type != "test" &&
+            hasCredentials(p) &&
+            (p.supportsTools || task != "agent")
+    }
+
+    private fun hasCredentials(p: LlmProviderConfig): Boolean =
+        p.apiKey.isNotBlank() || p.apiKey2.isNotBlank() || !p.requiresApiKey
+
+    fun currentProfileId(task: String = "dialog"): String? = providerFor(task)?.id
+
+    suspend fun complete(
+        messages: List<LlmMessage>,
+        requestId: String,
+        tools: List<ToolMetadata> = emptyList(),
+        onDelta: ((String) -> Unit)? = null,
+        onReasoning: ((String) -> Unit)? = null,
+        maxChars: Int = config.maxInputChars,
+        userId: String? = null,
+        category: String = "dialog",
+        sessionId: String? = null,
+        profileOverride: String? = null,
+        snapshot: ProviderSnapshot? = null,
+        reasoningModeOverride: String? = null,
+    ): LlmResponse {
+        if (!config.enabled) throw LlmException("llm_disabled", "LLM gateway is disabled")
+        val effectiveConfig = if (snapshot != null) config.copy(
+            dailyLimitUsd = snapshot.dailyLimitUsd, monthlyLimitUsd = snapshot.monthlyLimitUsd,
+            userDailyLimitUsd = snapshot.userDailyLimitUsd,
+            backgroundDailyLimitUsd = snapshot.backgroundDailyLimitUsd,
+            maxOutputTokens = snapshot.maxOutputTokens,
+        ) else config
+        checkBudget(effectiveConfig)
+        val primary = if (snapshot != null) resolveSnapshot(snapshot)
+        else providerOverride(profileOverride) ?: providerFor(category)
+            ?: throw LlmException("provider_missing", "no provider configured for $category")
+        val profileChars = (primary.maxContextTokens * 4).coerceAtLeast(1_000)
+        val trimmed = trimMessages(messages, minOf(maxChars, profileChars))
+        val reasoningText = if (category == "agent" || category == "research") {
+            trimmed.lastOrNull { it.role == "user" }?.content.orEmpty()
+        } else {
+            trimmed.lastOrNull { it.role == "user" }?.content.orEmpty()
+        }
+        val reasoning = ReasoningPolicy.choose(
+            reasoningText, category, reasoningModeOverride ?: config.reasoningMode, primary.reasoningEffort,
+        )
+        lastReasoning[requestId] = reasoning
+        val primaryForCall = primary.copy(reasoningEffort = reasoning)
+        val estimate = estimatedCost(trimmed, primaryForCall, effectiveConfig)
+        if (!budget.reserve(requestId, userId, category, estimate, effectiveConfig)) {
+            metrics.inc("llm.budget_reservation_denied")
+            throw LlmBudgetExceeded("LLM budget reservation denied")
+        }
+        try {
+            val response = try {
+                callProvider(primaryForCall, trimmed, requestId, tools, onDelta, onReasoning, userId, category, sessionId, effectiveConfig)
+            } catch (e: CancellationException) {
+                budget.release(requestId)
+                throw e
+            } catch (e: Throwable) {
+                metrics.inc("llm.primary_failures")
+                val fallback = if (snapshot == null || snapshot.fallbackAllowed) provider(config.fallbackProviderId) else null
+                if (fallback != null && fallback.id != primary.id) {
+                    metrics.inc("llm.fallback_used")
+                    Log.w("LlmGateway", "primary provider=${primary.id} failed; using fallback=${fallback.id}")
+                    try {
+                        callProvider(fallback.copy(reasoningEffort = reasoning), trimmed, requestId, tools,
+                            onDelta, onReasoning, userId, category, sessionId, effectiveConfig)
+                    } catch (e2: Throwable) {
+                        budget.release(requestId)
+                        throw LlmException("llm_unavailable", e2.message ?: "fallback failed", retryable = true)
+                    }
+                } else {
+                    budget.release(requestId)
+                    throw if (e is LlmException) e else LlmException("llm_unavailable", e.message ?: "provider failed", retryable = true)
+                }
+            }
+            lastUsage[requestId] = response.tokensIn to response.tokensOut
+            budget.settle(requestId, response.costUsd)
+            return response
+        } catch (e: LlmBudgetExceeded) {
+            budget.release(requestId)
+            throw e
+        }
+    }
+
+    /** Resolve a snapshot against the live encrypted config, never against a new profile. */
+    private fun resolveSnapshot(s: ProviderSnapshot): LlmProviderConfig {
+        val current = config.providers.firstOrNull { it.id == s.providerId }
+            ?: throw LlmException("provider_revoked", "snapshot provider is no longer configured")
+        if (!current.enabled) throw LlmException("provider_revoked", "snapshot provider is disabled")
+        if (current.baseUrl.trimEnd('/') != s.baseUrl.trimEnd('/')) {
+            throw LlmException("provider_endpoint_changed", "snapshot provider base URL changed")
+        }
+        if (current.type != "mock" && current.type != "test" &&
+            !hasCredentials(current)) {
+            throw LlmException("provider_revoked", "snapshot provider key was revoked")
+        }
+        return current.copy(
+            model = s.model, temperature = s.temperature, maxOutputTokens = s.maxOutputTokens,
+            maxContextTokens = s.maxContextTokens, reasoningEffort = s.reasoningEffort,
+            supportsStreaming = s.supportsStreaming, supportsTools = s.supportsTools,
+        )
+    }
+
+    private fun providerOverride(id: String?): LlmProviderConfig? =
+        if (id == null) null else config.providers.firstOrNull { it.id == id && it.enabled }
+
+    private fun estimatedCost(messages: List<LlmMessage>, p: LlmProviderConfig, cfg: LlmConfig = config): Double {
+        val chars = messages.sumOf { it.content.length }
+        val inputTokens = (chars / 4).coerceAtLeast(1)
+        return inputTokens / 1_000_000.0 * p.inputUsdPer1M +
+            p.maxOutputTokens.coerceAtMost(cfg.maxOutputTokens) / 1_000_000.0 * p.outputUsdPer1M
+    }
+
+    private fun keyLimit(e: LlmException): Boolean {
+        val code = e.code.lowercase()
+        val message = e.message.orEmpty().lowercase()
+        return code in setOf("http_401", "http_402", "http_403", "http_429") ||
+            listOf("quota", "limit", "credit", "insufficient", "rate limit", "too many requests").any {
+                message.contains(it)
+            }
+    }
+
+    /**
+     * Runs one provider call with automatic API-key rotation. The first key is
+     * sticky; a 401/402/403/429 or quota message puts it on a 15-minute
+     * cooldown and the second key is tried immediately.
+     */
+    private suspend fun callProvider(
+        p: LlmProviderConfig,
+        messages: List<LlmMessage>,
+        requestId: String,
+        tools: List<ToolMetadata>,
+        onDelta: ((String) -> Unit)?,
+        onReasoning: ((String) -> Unit)? = null,
+        userId: String? = null,
+        category: String = "dialog",
+        sessionId: String? = null,
+        cfg: LlmConfig = config,
+    ): LlmResponse {
+        if (p.type == "mock" || p.type == "test") {
+            return callProviderOnce(p, messages, requestId, tools, onDelta, onReasoning, userId, category, sessionId, cfg)
+        }
+        val keys = listOf(p.apiKey, p.apiKey2).map { it.trim() }.filter { it.isNotBlank() }
+        if (keys.isEmpty() && !p.requiresApiKey) {
+            return callProviderOnce(
+                p, messages, requestId, tools, onDelta, onReasoning, userId, category, sessionId, cfg,
+            )
+        }
+        if (keys.isEmpty()) throw LlmException("provider_revoked", "no API key configured")
+        val state = keyStates.getOrPut(p.id) {
+            KeyState(active = store.getSetting("llm_key_active_${p.id}")?.toIntOrNull() ?: 0)
+        }
+        val now = System.currentTimeMillis()
+        val order = keys.indices.sortedBy { (it - state.active + keys.size) % keys.size }
+        var last: Throwable? = null
+        var attempted = false
+        for (index in order) {
+            val cooling = (state.cooldownUntil[index] ?: 0L) > now
+            if (cooling && keys.size > 1) continue
+            attempted = true
+            try {
+                val response = callProviderOnce(
+                    p.copy(apiKey = keys[index]), messages, requestId, tools,
+                    onDelta, onReasoning, userId, category, sessionId, cfg,
+                )
+                if (state.active != index) {
+                    state.active = index
+                    store.setSetting("llm_key_active_${p.id}", index.toString())
+                }
+                state.cooldownUntil.remove(index)
+                return response
+            } catch (e: LlmException) {
+                last = e
+                if (keyLimit(e)) {
+                    state.cooldownUntil[index] = now + 15 * 60_000L
+                    metrics.inc("llm.key_limited")
+                    if (keys.size > 1 && index != order.last()) {
+                        metrics.inc("llm.key_switch")
+                        Log.w("LlmGateway", "key limit on profile=${p.id} index=$index code=${e.code}; rotating")
+                        continue
+                    }
+                }
+                throw e
+            }
+        }
+        if (!attempted) {
+            val index = order.first()
+            return callProviderOnce(
+                p.copy(apiKey = keys[index]), messages, requestId, tools,
+                onDelta, onReasoning, userId, category, sessionId, cfg,
+            )
+        }
+        throw last ?: LlmException("provider_revoked", "no usable API key")
+    }
+
+    private suspend fun callProviderOnce(
+        p: LlmProviderConfig,
+        messages: List<LlmMessage>,
+        requestId: String,
+        tools: List<ToolMetadata>,
+        onDelta: ((String) -> Unit)?,
+        onReasoning: ((String) -> Unit)? = null,
+        userId: String? = null,
+        category: String = "dialog",
+        sessionId: String? = null,
+        cfg: LlmConfig = config,
+    ): LlmResponse {
+        val t0 = System.nanoTime()
+        val response = when (p.type) {
+            "mock", "test" -> MockProvider(p).complete(messages, tools)
+            else -> OpenAiProvider(p, json, cfg, sessionId).complete(messages, tools, onDelta, onReasoning)
+        }
+        val ms = (System.nanoTime() - t0) / 1e6
+        val cost = response.tokensIn / 1_000_000.0 * p.inputUsdPer1M +
+            response.tokensOut / 1_000_000.0 * p.outputUsdPer1M
+        store.recordLlm(p.id, p.model, response.tokensIn, response.tokensOut, cost, requestId, userId, category)
+        metrics.observe("llm.latency", ms)
+        metrics.inc("llm.calls")
+        metrics.inc("llm.tokens_in", response.tokensIn.toLong())
+        metrics.inc("llm.tokens_out", response.tokensOut.toLong())
+        return response.copy(providerId = p.id, model = p.model, costUsd = cost)
+    }
+
+    private fun checkBudget(cfg: LlmConfig = config) {
+        val today = store.llmSpendToday()
+        val month = store.llmSpendMonth()
+        if (today >= cfg.dailyLimitUsd) {
+            metrics.inc("llm.budget_exceeded")
+            throw LlmBudgetExceeded("daily LLM budget exceeded: ${"%.4f".format(today)} / ${cfg.dailyLimitUsd} USD")
+        }
+        if (month >= cfg.monthlyLimitUsd) {
+            metrics.inc("llm.budget_exceeded")
+            throw LlmBudgetExceeded("monthly LLM budget exceeded: ${"%.4f".format(month)} / ${cfg.monthlyLimitUsd} USD")
+        }
+    }
+
+    private fun trimMessages(messages: List<LlmMessage>, maxChars: Int): List<LlmMessage> {
+        var budget = maxChars
+        val out = mutableListOf<LlmMessage>()
+        for (m in messages.asReversed()) {
+            if (budget <= 0) break
+            val content = if (m.content.length <= budget) m.content else m.content.take(budget)
+            out.add(0, m.copy(content = content))
+            budget -= content.length
+        }
+        return out.ifEmpty { listOf(LlmMessage("user", "")) }
+    }
+
+    /**
+     * Optional cloud classification for ambiguous utterances. The model must
+     * return strict JSON; an invalid answer is treated as "no decision".
+     */
+    suspend fun classifyIntent(text: String, skills: List<SkillMetadata>, requestId: String): String? {
+        if (!isCloudConfigured()) return null
+        val prompt = "Классифицируй запрос в один из skillId: ${skills.joinToString { it.id }}. " +
+            "Верни только JSON {\"skillId\":\"...\",\"confidence\":0..1}. Запрос: $text"
+        return try {
+            val r = complete(listOf(LlmMessage("system", "Return strict JSON only."), LlmMessage("user", prompt)), requestId)
+            val obj = json.parseToJsonElement(r.text).jsonObject
+            val id = obj["skillId"]?.jsonPrimitive?.content
+            val confidence = obj["confidence"]?.jsonPrimitive?.doubleOrNull ?: 0.0
+            if (confidence >= 0.7 && skills.any { it.id == id }) id else null
+        } catch (_: Throwable) { null }
+    }
+
+    private fun toolSpecs(tools: List<ToolMetadata>): JsonArray = buildJsonArray {
+        for (t in tools) add(buildJsonObject {
+            put("type", "function")
+            put("function", buildJsonObject {
+                put("name", t.functionName)
+                put("description", buildString {
+                    append(t.description)
+                    if (t.examples.isNotEmpty()) append(" Examples: ").append(t.examples.joinToString("; "))
+                    if (t.sideEffects) append(" Side effects: yes.")
+                })
+                val schema = try {
+                    if (t.jsonSchema.isNotBlank()) json.parseToJsonElement(t.jsonSchema).jsonObject else null
+                } catch (_: Throwable) { null }
+                put("parameters", schema ?: buildJsonObject {
+                    put("type", "object")
+                    put("properties", buildJsonObject {
+                        for (p in t.parameters) put(p.name, buildJsonObject {
+                            put("type", if (p.type == "integer") "integer" else if (p.type == "boolean") "boolean" else "string")
+                            put("description", p.description)
+                            if (p.enumValues.isNotEmpty()) put("enum", buildJsonArray { p.enumValues.forEach { add(JsonPrimitive(it)) } })
+                        })
+                    })
+                    put("required", buildJsonArray { for (p in t.parameters) if (p.required) add(JsonPrimitive(p.name)) })
+                })
+            })
+        })
+    }
+
+    private inner class MockProvider(private val p: LlmProviderConfig) {
+        suspend fun complete(messages: List<LlmMessage>, tools: List<ToolMetadata>): LlmResponse {
+            val last = messages.lastOrNull { it.role == "user" }?.content.orEmpty()
+            if (last.contains("MOCK_BAD_JSON")) {
+                return LlmResponse("not a json", p.id, p.model, 12, 4)
+            }
+            val hasToolResult = messages.any { it.role == "tool" }
+            if (hasToolResult) {
+                return LlmResponse("Инструмент выполнен. Итог: ${messages.lastOrNull { it.role == "tool" }?.content?.take(300)}",
+                    p.id, p.model, 10, 20)
+            }
+            if (last.contains("MOCK_TOOL") && tools.isNotEmpty()) {
+                val call = LlmToolCall(
+                    id = "call_${System.currentTimeMillis()}",
+                    name = tools.first().id.replace('.', '_'),
+                    argumentsJson = """{"level":30}""",
+                )
+                return LlmResponse("", p.id, p.model, 20, 6, toolCalls = listOf(call))
+            }
+            if (last.contains("MOCK_FORBIDDEN_TOOL") && tools.isNotEmpty()) {
+                return LlmResponse("", p.id, p.model, 20, 6, toolCalls = listOf(
+                    LlmToolCall("call_forbidden", "shell_exec", """{"command":"id"}"""),
+                ))
+            }
+            if (last.contains("MOCK_ECHO")) {
+                return LlmResponse(last.substringAfter("MOCK_ECHO").trim(), p.id, p.model, last.length / 4, 12)
+            }
+            val answer = when {
+                last.contains("MOCK_CLASSIFY") -> """{"skillId":"time","confidence":0.95}"""
+                last.contains("привет", true) -> "Здравствуйте. Это тестовый ответ mock-провайдера."
+                last.contains("погода", true) -> "Я не имею доступа к прогнозу погоды в этой версии. Могу помочь с локальными командами."
+                last.contains("который час", true) -> "Для точного времени используется локальный скилл, а не LLM."
+                else -> "Тестовый ответ mock-провайдера. Облачная модель не настроена; локальные скиллы работают независимо."
+            }
+            return LlmResponse(answer, p.id, p.model, (last.length / 4).coerceAtLeast(1), (answer.length / 4).coerceAtLeast(1))
+        }
+    }
+
+    private inner class OpenAiProvider(
+        private val p: LlmProviderConfig,
+        private val json: Json,
+        private val config: LlmConfig,
+        private val sessionId: String? = null,
+    ) {
+        suspend fun complete(
+            messages: List<LlmMessage>,
+            tools: List<ToolMetadata>,
+            onDelta: ((String) -> Unit)?,
+            onReasoning: ((String) -> Unit)? = null,
+        ): LlmResponse = withContext(Dispatchers.IO) {
+            val url = URL(p.baseUrl.trimEnd('/') + "/chat/completions")
+            val conn = directConnection(url).apply {
+                requestMethod = "POST"
+                connectTimeout = p.connectTimeoutMs
+                readTimeout = p.readTimeoutMs
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json")
+                setRequestProperty("User-Agent", "AfinaPersonalAssistant/2.2")
+                for ((k, v) in p.headers) if (k.lowercase() !in setOf("authorization", "user-agent", "content-type")) {
+                    setRequestProperty(k, v)
+                }
+                if (p.vendor == "opencode_go" && !sessionId.isNullOrBlank()) {
+                    setRequestProperty("x-opencode-session", sessionId)
+                }
+                auth(p)
+            }
+            val streaming = onDelta != null && p.supportsStreaming
+            val body = buildJsonObject {
+                put("model", p.model)
+                put("messages", buildJsonArray {
+                    for (m in messages) add(buildJsonObject {
+                        put("role", m.role)
+                        if (m.content.isNotBlank() || m.toolCalls.isEmpty()) put("content", m.content)
+                        m.name?.let { put("name", it) }
+                        m.toolCallId?.let { put("tool_call_id", it) }
+                        m.reasoningContent?.let { put("reasoning_content", it) }
+                        if (m.toolCalls.isNotEmpty()) put("tool_calls", buildJsonArray {
+                            for (tc in m.toolCalls) add(buildJsonObject {
+                                put("id", tc.id); put("type", "function")
+                                put("function", buildJsonObject { put("name", tc.name); put("arguments", tc.argumentsJson) })
+                            })
+                        })
+                    })
+                })
+                put("temperature", p.temperature)
+                put("max_tokens", p.maxOutputTokens.coerceAtMost(config.maxOutputTokens))
+                if (tools.isNotEmpty()) put("tools", toolSpecs(tools))
+                if (streaming) put("stream", true)
+                if (!p.reasoningEffort.isBlank()) put("reasoning_effort", p.reasoningEffort)
+            }
+            val job = currentCoroutineContext()[kotlinx.coroutines.Job]
+            job?.invokeOnCompletion {
+                try { conn.disconnect() } catch (_: Throwable) {}
+            }
+            try {
+                conn.outputStream.use { it.write(json.encodeToString(JsonObject.serializer(), body).toByteArray()) }
+                val code = conn.responseCode
+                if (code !in 200..299) {
+                    val error = conn.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty().take(500)
+                    throw LlmException("http_$code", "LLM HTTP $code: $error", retryable = code >= 500 || code == 429)
+                }
+                if (streaming) readStream(conn, onDelta!!, onReasoning) else readJson(conn)
+            } finally {
+                try { conn.disconnect() } catch (_: Throwable) {}
+            }
+        }
+
+        private fun readJson(conn: HttpURLConnection): LlmResponse {
+            val text = conn.inputStream.bufferedReader().use { it.readText() }
+            val root = json.parseToJsonElement(text).jsonObject
+            val choice = root["choices"]?.jsonArray?.firstOrNull()?.jsonObject
+            val message = choice?.get("message")?.jsonObject
+            val content = message?.get("content")?.jsonPrimitive?.contentOrNull.orEmpty()
+            val reasoning = message?.get("reasoning_content")?.jsonPrimitive?.contentOrNull
+            val calls = message?.get("tool_calls")?.jsonArray?.mapNotNull { el ->
+                val o = el.jsonObject
+                val fn = o["function"]?.jsonObject ?: return@mapNotNull null
+                LlmToolCall(
+                    id = o["id"]?.jsonPrimitive?.contentOrNull ?: "call",
+                    name = fn["name"]?.jsonPrimitive?.contentOrNull ?: "",
+                    argumentsJson = fn["arguments"]?.jsonPrimitive?.contentOrNull ?: "{}",
+                )
+            } ?: emptyList()
+            val usage = root["usage"]?.jsonObject
+            return LlmResponse(
+                text = content, providerId = p.id, model = p.model,
+                tokensIn = usage?.get("prompt_tokens")?.jsonPrimitive?.intOrNull ?: estimate(messagesLength = content.length),
+                tokensOut = usage?.get("completion_tokens")?.jsonPrimitive?.intOrNull ?: (content.length / 4),
+                toolCalls = calls, rawProvider = text.take(1000),
+                reasoningContent = reasoning,
+                finishReason = choice?.get("finish_reason")?.jsonPrimitive?.contentOrNull ?: "",
+            )
+        }
+
+        private fun readStream(
+            conn: HttpURLConnection,
+            onDelta: (String) -> Unit,
+            onReasoning: ((String) -> Unit)?,
+        ): LlmResponse {
+            val reader = BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8))
+            val text = StringBuilder()
+            val reasoning = StringBuilder()
+            val calls = linkedMapOf<Int, Triple<String, String, StringBuilder>>()
+            var tokensIn = 0
+            var tokensOut = 0
+            var finishReason = ""
+            while (true) {
+                val line = reader.readLine() ?: break
+                if (!line.startsWith("data:")) continue
+                val data = line.removePrefix("data:").trim()
+                if (data == "[DONE]") break
+                try {
+                    val root = json.parseToJsonElement(data).jsonObject
+                    val choice = root["choices"]?.jsonArray?.firstOrNull()?.jsonObject
+                    if (choice != null) {
+                        val delta = choice["delta"]?.jsonObject
+                        if (delta != null) {
+                            delta["content"]?.jsonPrimitive?.contentOrNull?.let { piece ->
+                                text.append(piece); onDelta(piece)
+                            }
+                            delta["reasoning_content"]?.jsonPrimitive?.contentOrNull?.let {
+                                reasoning.append(it); onReasoning?.invoke(it)
+                            }
+                            delta["reasoning"]?.jsonPrimitive?.contentOrNull?.let {
+                                reasoning.append(it); onReasoning?.invoke(it)
+                            }
+                            delta["tool_calls"]?.jsonArray?.forEach { el ->
+                                val o = el.jsonObject
+                                val idx = o["index"]?.jsonPrimitive?.intOrNull ?: 0
+                                val fn = o["function"]?.jsonObject
+                                val prev = calls[idx]
+                                val id = o["id"]?.jsonPrimitive?.contentOrNull ?: prev?.first ?: "call"
+                                val name = fn?.get("name")?.jsonPrimitive?.contentOrNull ?: prev?.second ?: ""
+                                val args = StringBuilder(prev?.third ?: StringBuilder())
+                                fn?.get("arguments")?.jsonPrimitive?.contentOrNull?.let { args.append(it) }
+                                calls[idx] = Triple(id, name, args)
+                            }
+                        }
+                        choice["finish_reason"]?.jsonPrimitive?.contentOrNull?.let { finishReason = it }
+                    }
+                    root["usage"]?.jsonObject?.let { u ->
+                        tokensIn = u["prompt_tokens"]?.jsonPrimitive?.intOrNull ?: tokensIn
+                        tokensOut = u["completion_tokens"]?.jsonPrimitive?.intOrNull ?: tokensOut
+                    }
+                } catch (_: Throwable) {}
+            }
+            if (tokensOut == 0) tokensOut = text.length / 4
+            return LlmResponse(
+                text.toString(), p.id, p.model, tokensIn, tokensOut,
+                toolCalls = calls.map { (_, v) -> LlmToolCall(v.first, v.second, v.third.toString()) },
+                reasoningContent = reasoning.toString().takeIf { it.isNotEmpty() },
+                finishReason = finishReason,
+            )
+        }
+
+        private fun estimate(messagesLength: Int): Int = messagesLength / 4
+    }
+}

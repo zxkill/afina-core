@@ -1,0 +1,94 @@
+package dev.afina.core.integrations
+
+import dev.afina.core.model.SkillParameter
+import dev.afina.core.model.ToolMetadata
+import dev.afina.core.tools.Tool
+import dev.afina.core.tools.ToolContext
+import dev.afina.core.tools.ToolResult
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.put
+
+/**
+ * Exposes a module tool to the existing LLM tool registry. The registry keeps
+ * the legacy function names (get_time, memory_search, ...), so prompts and
+ * evaluations keep working while execution goes through ToolRuntime.
+ */
+class IntegrationToolAdapter(
+    private val runtime: ToolRuntime,
+    private val descriptor: ToolDescriptor,
+    private val registryId: String = descriptor.tool.name,
+) : Tool {
+
+    override val metadata = ToolMetadata(
+        id = registryId,
+        name = "${descriptor.manifest.name}: ${descriptor.tool.name}",
+        version = descriptor.manifest.version,
+        description = descriptor.tool.description.ifBlank { descriptor.manifest.description },
+        parameters = parametersOf(descriptor.tool.args),
+        permissions = descriptor.permissions,
+        risk = descriptor.risk,
+        timeoutMs = descriptor.timeoutMs,
+        resultSchema = "text",
+        sideEffects = descriptor.sideEffects,
+        jsonSchema = descriptor.tool.args?.toString().takeIf { it != "null" }.orEmpty(),
+    )
+
+    override suspend fun execute(context: ToolContext): ToolResult {
+        val args = buildJsonObject {
+            for ((key, value) in context.params) {
+                if (key.startsWith("_")) continue
+                put(key, JsonPrimitive(value))
+            }
+        }
+        val result = runtime.execute(
+            principal = context.request.principal,
+            toolId = descriptor.id,
+            args = args,
+            requestId = context.request.requestId,
+            request = context.request,
+            sessionId = context.sessionId,
+            confirmed = context.confirmed,
+            cloudTarget = context.cloudTarget,
+            clientTool = context.clientTool,
+        )
+        if (result.needsConfirmation) {
+            return ToolResult(
+                success = false,
+                detail = "confirmation_required",
+                needsConfirmation = true,
+                confirmationPrompt = result.confirmationPrompt,
+            )
+        }
+        return ToolResult(result.ok, result.text)
+    }
+
+    private fun parametersOf(schema: kotlinx.serialization.json.JsonElement?): List<SkillParameter> {
+        val obj = schema as? JsonObject ?: return emptyList()
+        val properties = obj["properties"] as? JsonObject ?: return emptyList()
+        val required = (obj["required"] as? JsonArray)
+            ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+            ?.toSet()
+            .orEmpty()
+        return properties.map { (name, element) ->
+            val spec = element as? JsonObject
+            val enumValues = (spec?.get("enum") as? JsonArray)
+                ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+                .orEmpty()
+            SkillParameter(
+                name = name,
+                type = (spec?.get("type") as? JsonPrimitive)?.content ?: "string",
+                required = name in required,
+                description = (spec?.get("description") as? JsonPrimitive)?.content ?: "",
+                enumValues = enumValues,
+            )
+        }
+    }
+}
+
+/** Builds adapters for every builtin tool; called once at startup. */
+fun ToolRuntime.toolAdapters(): List<IntegrationToolAdapter> =
+    descriptors().map { IntegrationToolAdapter(this, it) }

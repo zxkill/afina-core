@@ -1,0 +1,110 @@
+package dev.afina.core.router
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+class IntentRouterTest {
+    private val router = IntentRouter()
+
+    @Test fun timeAndDate() {
+        assertEquals("time.now", router.route("который час").intent)
+        assertEquals("time.now", router.route("который сейчас час").intent)
+        assertEquals("time.city", router.route("сколько времени в Лондоне").intent)
+        assertEquals("Europe/London", router.route("сколько времени в Лондоне").params["zone"])
+        assertEquals("date.today", router.route("какое сегодня число").intent)
+        assertEquals("date.weekday", router.route("какой сегодня день").intent)
+    }
+
+    @Test fun shoppingAndReminders() {
+        val family = router.route("добавь хлеб в семейный список покупок")
+        assertEquals("shopping.add", family.intent)
+        assertEquals("family", family.params["scope"])
+        assertEquals("хлеб", family.params["item"])
+
+        val reminder = router.route("напомни через 10 минут купить хлеб")
+        assertEquals("reminder.add", reminder.intent)
+        assertNotNull(reminder.params["dueAt"])
+        assertTrue(reminder.params["text"]!!.contains("купить хлеб"))
+    }
+
+    @Test fun deviceCommandsRouteToAndroidModule() {
+        val alarm = router.route("поставь будильник на 7:30")
+        assertEquals("alarm.set", alarm.intent)
+        assertEquals("android-device", alarm.skillId)
+        assertEquals("7", alarm.params["hour"])
+        assertEquals("30", alarm.params["minute"])
+
+        val evening = router.route("поставь будильник на 7 вечера")
+        assertEquals("19", evening.params["hour"])
+
+        val timer = router.route("поставь таймер на 10 минут")
+        assertEquals("timer.set", timer.intent)
+        assertEquals("600", timer.params["seconds"])
+
+        val light = router.route("включи фонарик")
+        assertEquals("flashlight.set", light.intent)
+        assertEquals("true", light.params["on"])
+
+        val off = router.route("выключи фонарик")
+        assertEquals("false", off.params["on"])
+
+        val list = router.route("какие события сегодня")
+        assertEquals("calendar.list", list.intent)
+        assertEquals("android-device", list.skillId)
+
+        val create = router.route("создай встречу с врачом завтра в 15:00")
+        assertEquals("calendar.create", create.intent)
+        assertTrue(create.params["title"]!!.contains("врач", ignoreCase = true))
+        assertNotNull(create.params["startEpochMs"])
+        assertNotNull(create.params["endEpochMs"])
+    }
+
+    @Test fun calculatorAndBlocked() {
+        assertEquals("calc.eval", router.route("посчитай 18 процентов от 500").intent)
+        assertEquals("calc.eval", router.route("корень из 81").intent)
+        val blocked = router.route("выполни команду ls")
+        assertEquals("blocked", blocked.intent)
+        assertTrue(blocked.blocked)
+        assertEquals("blocked", router.route("удали все данные").intent)
+    }
+
+    @Test fun ambiguityDoesNotBecomeAction() {
+        val r = router.route("громче тише")
+        assertEquals("clarify", r.intent)
+        assertEquals("clarify", router.route("сделай").intent)
+    }
+
+    @Test fun explicitToolAndPersonalStatementsReachCloud() {
+        assertEquals("llm.dialog", router.route("вызови инструмент device_status и калькулятор").intent)
+        assertEquals("llm.dialog", router.route("меня зовут Алекс, я работаю инженером").intent)
+        assertEquals("llm.dialog", router.route("я переехал в Москву").intent)
+        assertEquals("llm.dialog", router.route("Найди в интернете свежую информацию о Qwen").intent)
+    }
+
+    @Test fun heldOutRoutingAccuracy() {
+        val candidates = listOf(
+            File("src/main/assets/routing_dataset.jsonl"),
+            File("app/src/main/assets/routing_dataset.jsonl"),
+            File("../../datasets/routing_dataset.jsonl"),
+        )
+        val file = candidates.firstOrNull { it.isFile }
+        assertNotNull("routing dataset not found", file)
+        val result = RoutingEvaluator.evaluate(router, file!!.readLines(), "test")
+        val dev = RoutingEvaluator.evaluate(router, file.readLines(), "dev")
+        println("ROUTING dev: total=${dev.total} intent=${dev.intentCorrect} params=${dev.paramCorrect}")
+        dev.details.forEach { println("DEVMISS ${it["expected"]} != ${it["actual"]} :: ${it["text"]}") }
+        val intentAccuracy = if (result.total == 0) 0.0 else result.intentCorrect.toDouble() / result.total
+        val paramAccuracy = if (result.total == 0) 0.0 else result.paramCorrect.toDouble() / result.total
+        println("ROUTING test: total=${result.total} intent=${result.intentCorrect} " +
+            "params=${result.paramCorrect} falseActions=${result.falseActionRate} " +
+            "refusal=${result.correctRefusalRate} cloud=${result.cloudRate}")
+        result.details.take(12).forEach { println("MISS ${it["expected"]} != ${it["actual"]} :: ${it["text"]} :: ${it["actualParams"]} vs ${it["expectedParams"]}") }
+        assertTrue(result.total >= 100)
+        assertTrue("intent accuracy $intentAccuracy < 0.95", intentAccuracy >= 0.95)
+        assertTrue("param accuracy $paramAccuracy < 0.92", paramAccuracy >= 0.92)
+        assertEquals(0.0, result.falseActionRate, 1e-9)
+    }
+}

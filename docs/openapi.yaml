@@ -1,0 +1,560 @@
+openapi: 3.0.3
+info:
+  title: Jarvis Core API
+  version: "1.0"
+  description: |
+    HTTPS contract for Jarvis Core clients. The same endpoints are used by the
+    Android Companion, the Windows client and the minimal example client.
+
+    Authentication is a bearer token. A device token is created by pairing;
+    a user token is issued by PIN login; a strong token is issued by step-up
+    and lives for five minutes.
+
+    State-changing requests require `X-Request-Id`, `X-Nonce` and `X-Timestamp`.
+    Reusing a request id is rejected with 409 `replay_protection`.
+servers:
+  - url: https://{host}:8443
+    description: LAN or public HTTPS endpoint
+    variables:
+      host:
+        default: 192.0.2.10
+security:
+  - bearerAuth: []
+tags:
+  - name: public
+  - name: auth
+  - name: dialogue
+  - name: server
+  - name: integrations
+paths:
+  /health:
+    get:
+      tags: [public]
+      summary: Public installation identity and readiness
+      security: []
+      responses:
+        "200":
+          description: Server is running
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Health" }
+  /v1/devices/register:
+    post:
+      tags: [auth]
+      summary: Pair a new client with the one-time code
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RegisterDeviceRequest" }
+      responses:
+        "200":
+          description: Device token issued
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RegisterDeviceResponse" }
+        "403":
+          description: Invalid or expired pairing code
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiError" }
+        "429":
+          description: Too many attempts
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiError" }
+  /v1/auth/login:
+    post:
+      tags: [auth]
+      summary: Upgrade a device token to a user token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LoginRequest" }
+      responses:
+        "200":
+          description: User session
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LoginResponse" }
+        "401":
+          description: Wrong PIN or temporarily locked
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiError" }
+  /v1/auth/stepup:
+    post:
+      tags: [auth]
+      summary: Issue a five-minute STRONG token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [pin]
+              properties:
+                pin: { type: string }
+      responses:
+        "200":
+          description: Strong token
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  token: { type: string }
+                  expiresAt: { type: integer, format: int64 }
+                  authLevel: { type: string, enum: [STRONG] }
+  /v1/status:
+    get:
+      tags: [public]
+      summary: Authenticated status
+      responses:
+        "200":
+          description: Current principal and server state
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Status" }
+  /v1/capabilities:
+    get:
+      tags: [public]
+      summary: Capability handshake for portable clients
+      description: |
+        Returns the API version, server identity, the features implemented by
+        this installation and the tools granted to the presented token. Clients
+        must hide unsupported modes instead of assuming them.
+      responses:
+        "200":
+          description: Capabilities for this token
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Capabilities" }
+  /v1/query:
+    post:
+      tags: [dialogue]
+      summary: Send a text command
+      parameters:
+        - $ref: "#/components/parameters/RequestId"
+        - $ref: "#/components/parameters/Nonce"
+        - $ref: "#/components/parameters/Timestamp"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/QueryRequest" }
+      responses:
+        "200":
+          description: Command result
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CoreResult" }
+        "409":
+          description: Replay protection or duplicate action
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiError" }
+  /v1/confirm:
+    post:
+      tags: [dialogue]
+      summary: Approve or reject a pending action once
+      description: |
+        The confirmation is consumed atomically. A repeated request with the
+        same confirmationId returns `confirmation_expired` and does not execute
+        the action a second time.
+      parameters:
+        - $ref: "#/components/parameters/RequestId"
+        - $ref: "#/components/parameters/Nonce"
+        - $ref: "#/components/parameters/Timestamp"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ConfirmRequest" }
+      responses:
+        "200":
+          description: Result of the confirmed action
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CoreResult" }
+  /v1/server/overview:
+    get:
+      tags: [server]
+      summary: Control-panel snapshot (ADMIN)
+      responses:
+        "200":
+          description: Health, issues and live server state
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ServerOverview" }
+        "403":
+          description: Administrator required
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiError" }
+  /v1/server/state:
+    get:
+      tags: [server]
+      summary: Live device stage (ADMIN)
+      description: |
+        Device-wide stage independent of any open screen. ADMIN clients also
+        receive the same object as a `server_state` message on `/ws/device`.
+      responses:
+        "200":
+          description: Current stage
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ServerState" }
+        "403":
+          description: Administrator required
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiError" }
+  /v1/server/summary:
+    get:
+      tags: [server]
+      summary: Server summary (ADMIN)
+      responses:
+        "200":
+          description: Summary
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ServerOverview" }
+  /v1/admin/traces:
+    get:
+      tags: [server]
+      summary: Command traces for the journal (ADMIN)
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 200, default: 100 }
+      responses:
+        "200":
+          description: Command traces, newest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/RequestTrace" }
+  /v1/tools:
+    get:
+      tags: [dialogue]
+      summary: Tools granted to this token
+      responses:
+        "200":
+          description: Tool list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  tools:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string }
+                        moduleId: { type: string }
+                        name: { type: string }
+                        risk: { type: string }
+                        enabled: { type: boolean }
+  /v1/integrations:
+    get:
+      tags: [integrations]
+      summary: Per-user installed modules
+      responses:
+        "200":
+          description: Modules and their state
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  modules:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string }
+                        name: { type: string }
+                        version: { type: string }
+                        type: { type: string }
+                        enabled: { type: boolean }
+                        status: { type: string }
+                        lastError: { type: string, nullable: true }
+                        oauthSupported: { type: boolean }
+                        authorized: { type: boolean }
+  /v1/integrations/{id}/health:
+    post:
+      tags: [integrations]
+      summary: Run a module health check
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Health result
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/IntegrationHealth" }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+  parameters:
+    RequestId:
+      name: X-Request-Id
+      in: header
+      required: true
+      schema: { type: string, format: uuid }
+    Nonce:
+      name: X-Nonce
+      in: header
+      required: true
+      schema: { type: string, format: uuid }
+    Timestamp:
+      name: X-Timestamp
+      in: header
+      required: true
+      schema: { type: integer, format: int64 }
+  schemas:
+    Health:
+      type: object
+      required: [status, version, uptimeS, speechReady, database, tlsPort, httpLoopbackPort]
+      properties:
+        status: { type: string, enum: [ok] }
+        version: { type: string, example: "CORE-003.8.0/3.8.0" }
+        apiVersion: { type: string, example: "1" }
+        serverId: { type: string, description: SHA-256 of the TLS certificate }
+        uptimeS: { type: integer, format: int64 }
+        speechReady: { type: boolean }
+        database: { type: string }
+        tlsPort: { type: integer, example: 8443 }
+        httpLoopbackPort: { type: integer, example: 8091 }
+    RegisterDeviceRequest:
+      type: object
+      required: [name, bootstrapCode]
+      properties:
+        name: { type: string, maxLength: 64 }
+        bootstrapCode: { type: string, pattern: "^[0-9]{6}$" }
+    RegisterDeviceResponse:
+      type: object
+      required: [deviceId, deviceToken, expiresAt]
+      properties:
+        deviceId: { type: string }
+        deviceToken: { type: string }
+        expiresAt: { type: integer, format: int64 }
+    LoginRequest:
+      type: object
+      required: [userId, pin]
+      properties:
+        userId: { type: string }
+        pin: { type: string }
+    LoginResponse:
+      type: object
+      properties:
+        sessionId: { type: string }
+        userToken: { type: string }
+        expiresAt: { type: integer, format: int64 }
+        userId: { type: string }
+        role: { type: string, enum: [ADMIN, USER, GUEST, SYSTEM] }
+        authLevel: { type: string, enum: [DEVICE, USER, VOICE, STRONG] }
+    Status:
+      type: object
+      properties:
+        version: { type: string }
+        apiVersion: { type: string }
+        serverId: { type: string }
+        uptimeS: { type: integer, format: int64 }
+        deviceId: { type: string }
+        userId: { type: string, nullable: true }
+        role: { type: string }
+        authLevel: { type: string }
+        speech: { type: object, additionalProperties: { type: string } }
+        database: { type: object, additionalProperties: { type: string } }
+        queueDepth: { type: integer }
+        backgroundStopped: { type: boolean }
+        metrics: { type: object, additionalProperties: { type: string } }
+    Capabilities:
+      type: object
+      properties:
+        apiVersion: { type: string, example: "1" }
+        serverVersion: { type: string }
+        serverId: { type: string }
+        role: { type: string }
+        authLevel: { type: string }
+        userId: { type: string, nullable: true }
+        deviceId: { type: string }
+        input:
+          type: object
+          additionalProperties: { type: boolean }
+          example: { text: true, voice: true, streamingVoice: false }
+        features:
+          type: array
+          items: { type: string }
+          example: [text_query, stream_query, voice_upload, confirmation, tools, integrations]
+        limits:
+          type: object
+          additionalProperties: { type: integer, format: int64 }
+          example: { maxTextChars: 4000, maxAudioBytes: 15728640, maxRequestMs: 45000 }
+        tools:
+          type: array
+          items: { type: string }
+    QueryRequest:
+      type: object
+      required: [text]
+      properties:
+        text: { type: string, maxLength: 4000 }
+        sessionId: { type: string, nullable: true }
+        requestId: { type: string, nullable: true }
+        wantAudio: { type: boolean, default: false }
+        timezone: { type: string, nullable: true }
+        locale: { type: string, nullable: true }
+    ConfirmRequest:
+      type: object
+      required: [confirmationId, approve]
+      properties:
+        confirmationId: { type: string }
+        approve: { type: boolean }
+    CoreResult:
+      type: object
+      properties:
+        requestId: { type: string }
+        status: { type: string, enum: [OK, NEEDS_CONFIRMATION, DENIED, ERROR, CANCELLED] }
+        text: { type: string, nullable: true }
+        transcript: { type: string, nullable: true }
+        route: { type: string, nullable: true }
+        skillId: { type: string, nullable: true }
+        sessionId: { type: string, nullable: true }
+        identityStatus: { type: string, nullable: true }
+        effectiveUserId: { type: string, nullable: true }
+        requiresConfirmation: { type: boolean }
+        confirmationId: { type: string, nullable: true }
+        confirmationPrompt: { type: string, nullable: true }
+        error:
+          type: object
+          nullable: true
+          properties:
+            code: { type: string }
+            message: { type: string }
+        metrics:
+          type: object
+          additionalProperties: { type: number, format: double }
+        audioWavBase64: { type: string, nullable: true }
+    IntegrationHealth:
+      type: object
+      properties:
+        id: { type: string }
+        ok: { type: boolean }
+        status: { type: string, enum: [connected, error, disabled] }
+        detail: { type: string }
+    ServerState:
+      type: object
+      properties:
+        stage:
+          type: string
+          enum: [IDLE, WAKE, LISTENING, THINKING, TOOL, SPEAKING, CONFIRM, ERROR, CANCELLED]
+        since: { type: integer, format: int64, description: Stage start time }
+        lastPhrase: { type: string }
+        lastReply: { type: string }
+        activeTool: { type: string }
+        errorCode: { type: string }
+        micLevel: { type: number, format: float, minimum: 0, maximum: 1 }
+        ttsLevel: { type: number, format: float, minimum: 0, maximum: 1 }
+    ServerIssue:
+      type: object
+      properties:
+        id: { type: string }
+        area: { type: string, enum: [speech, llm, wake, integrations, server, display, database] }
+        severity: { type: string, enum: [warning, error] }
+        title: { type: string }
+        detail: { type: string }
+        action: { type: string, description: "Panel page key: speech, llm, wake, integrations, server, display, diagnostics" }
+    ServerFailure:
+      type: object
+      properties:
+        at: { type: string, format: date-time }
+        event: { type: string }
+        message: { type: string }
+        requestId: { type: string, nullable: true }
+        action: { type: string }
+    TraceStage:
+      type: object
+      properties:
+        name: { type: string, description: "accepted, route, transcribed, generating, tool, tool_done, confirmation, speaking, tts, playback, done" }
+        ms: { type: integer, format: int64, description: "Cumulative milliseconds from command start" }
+        detail: { type: string }
+    RequestTrace:
+      type: object
+      properties:
+        requestId: { type: string }
+        createdAt: { type: integer, format: int64 }
+        userId: { type: string, nullable: true }
+        deviceId: { type: string, nullable: true }
+        origin: { type: string, enum: [http, http_stream, http_voice, wake] }
+        route: { type: string }
+        model: { type: string }
+        reasoning: { type: string }
+        toolsAllowed: { type: array, items: { type: string } }
+        toolsCalled: { type: array, items: { type: string } }
+        refusals: { type: array, items: { type: string } }
+        stages: { type: array, items: { $ref: "#/components/schemas/TraceStage" } }
+        tokensIn: { type: integer }
+        tokensOut: { type: integer }
+        status: { type: string, enum: [running, ok, needs_confirmation, denied, error, cancelled] }
+        error: { type: string, nullable: true }
+        totalMs: { type: integer, format: int64 }
+    ServerOverview:
+      type: object
+      properties:
+        version: { type: string }
+        apiVersion: { type: string }
+        health: { type: string, enum: [ok, attention, error] }
+        stateLabel: { type: string }
+        uptimeS: { type: integer, format: int64 }
+        schemaVersion: { type: integer }
+        address: { type: string }
+        tlsFingerprint: { type: string }
+        processRamMb: { type: integer }
+        ramUsedMb: { type: integer }
+        ramTotalMb: { type: integer }
+        batteryLevel: { type: integer }
+        batteryTempC: { type: number }
+        thermal: { type: string }
+        queueDepth: { type: integer }
+        backgroundStopped: { type: boolean }
+        devicesConnected: { type: integer }
+        connections:
+          type: array
+          items:
+            type: object
+            properties:
+              deviceId: { type: string }
+              name: { type: string }
+              role: { type: string }
+              ownerUserId: { type: string, nullable: true }
+              appVersion: { type: string, nullable: true }
+              lastSeen: { type: integer, format: int64, nullable: true }
+              online: { type: boolean }
+              tools: { type: integer }
+        speech: { type: object, additionalProperties: { type: string } }
+        llm: { type: object, additionalProperties: { type: string } }
+        wake: { type: object, additionalProperties: { type: string } }
+        issues: { type: array, items: { $ref: "#/components/schemas/ServerIssue" } }
+        lastFailure: { allOf: [{ $ref: "#/components/schemas/ServerFailure" }], nullable: true }
+    ApiError:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          properties:
+            code: { type: string, example: bad_credentials }
+            message: { type: string }
+            retryable: { type: boolean }
+            details: { type: object, nullable: true }
