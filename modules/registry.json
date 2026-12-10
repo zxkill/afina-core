@@ -18,7 +18,14 @@
       "repositoryUrl": "https://github.com/zxkill/afina-module-weather",
       "manifestUrl": "https://raw.githubusercontent.com/zxkill/afina-module-weather/v0.1.1/manifest.json",
       "sha256": "f3d551bef99dd563537542b40e3ae67b986cbd357683f96b1d3cd0d7eb68e98e",
-      "signature": "s6ufjIlryMV8LzjxxeHXGDy1yTYPdWMlT3oSuw5QKUm7DwsAFiwnjI0M/hAigGzfsaEpr0HV2oiIP94xtrwoBQ=="
+      "signature": "s6ufjIlryMV8LzjxxeHXGDy1yTYPdWMlT3oSuw5QKUm7DwsAFiwnjI0M/hAigGzfsaEpr0HV2oiIP94xtrwoBQ==",
+      "executable": {
+        "version": "0.2.0",
+        "minServerVersion": "0.2.0",
+        "manifestUrl": "https://github.com/zxkill/afina-module-weather/releases/download/v0.2.0/manifest.json",
+        "packageUrl": "https://github.com/zxkill/afina-module-weather/releases/download/v0.2.0/module.zip",
+        "sha256": "4d5fe58fbffd04a1036dffe5c8076bb87d5241228f80eaa876f47bd89d3275e0"
+      }
     },
     {
       "id": "memory",
@@ -37,7 +44,14 @@
       "repositoryUrl": "https://github.com/zxkill/afina-module-memory",
       "manifestUrl": "https://raw.githubusercontent.com/zxkill/afina-module-memory/v0.1.1/manifest.json",
       "sha256": "4d6ad50b69dca972b9101accaeab67f69ae01352c9b53053aac3ab9c71315b2a",
-      "signature": "jVrH+BEP6go+1Id7BncgV/P36083mNV1Ziulbsv3KJm2YAm0HqmoD9jcmceg7Rw94eEUhFAsKfkYOqvaXd5IDw=="
+      "signature": "jVrH+BEP6go+1Id7BncgV/P36083mNV1Ziulbsv3KJm2YAm0HqmoD9jcmceg7Rw94eEUhFAsKfkYOqvaXd5IDw==",
+      "executable": {
+        "version": "0.2.0",
+        "minServerVersion": "0.2.0",
+        "manifestUrl": "https://github.com/zxkill/afina-module-memory/releases/download/v0.2.0/manifest.json",
+        "packageUrl": "https://github.com/zxkill/afina-module-memory/releases/download/v0.2.0/module.zip",
+        "sha256": "145ef819fef07bb5cec5b3b27ecd71f77763351f5898f8a497b56c1fbff22277"
+      }
     },
     {
       "id": "dev.afina.email",
@@ -56,7 +70,14 @@
       "repositoryUrl": "https://github.com/zxkill/afina-module-email",
       "manifestUrl": "https://raw.githubusercontent.com/zxkill/afina-module-email/v0.1.1/manifest.json",
       "sha256": "16ec44fd09a5dcbb648f182d4ff4e8ebc6b5d3a2a394650e7c0d8b93da6d4ec5",
-      "signature": "38rux/YRnAyM9V2s7/vFKGpGqyukvREP/bvAnG0iyInolajK5rGg6GjKFpZYPoY7wP1nRNrDR/OJTFYYciNZDw=="
+      "signature": "38rux/YRnAyM9V2s7/vFKGpGqyukvREP/bvAnG0iyInolajK5rGg6GjKFpZYPoY7wP1nRNrDR/OJTFYYciNZDw==",
+      "executable": {
+        "version": "0.2.0",
+        "minServerVersion": "0.2.0",
+        "manifestUrl": "https://github.com/zxkill/afina-module-email/releases/download/v0.2.0/manifest.json",
+        "packageUrl": "https://github.com/zxkill/afina-module-email/releases/download/v0.2.0/module.zip",
+        "sha256": "71a6a286dd105cfa904ea2cf1d2a995fb1444b198d56199f95947de4884f6bbf"
+      }
     }
   ]
 }

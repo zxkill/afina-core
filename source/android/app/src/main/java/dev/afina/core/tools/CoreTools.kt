@@ -1,10 +1,6 @@
 package dev.afina.core.tools
 
-import dev.afina.core.memory.CloudTransferPolicy
-import dev.afina.core.memory.MemoryCandidate
-import dev.afina.core.memory.MemoryOrigin
 import dev.afina.core.memory.MemoryPrivacyFilter
-import dev.afina.core.memory.MemorySensitivity
 import dev.afina.core.model.*
 import dev.afina.core.router.Calculator
 import dev.afina.core.router.TimeFormatting

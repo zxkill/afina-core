@@ -296,6 +296,8 @@ data class CatalogModuleDto(
     val signature: String? = null,
     val minServerVersion: String? = null,
     val repositoryUrl: String? = null,
+    val installedVersion: String? = null,
+    val updateAvailable: Boolean = false,
 )
 
 @Serializable

@@ -40,6 +40,9 @@ data class ModuleManifest(
     val official: Boolean = false,
     /** Optional modules can start disabled until the user enables them. */
     val defaultEnabled: Boolean = true,
+    val sdkVersion: Int? = null,
+    val entryPoint: String? = null,
+    val dexSha256: String? = null,
 )
 
 @Serializable
@@ -84,7 +87,7 @@ object ModuleManifests {
     private val versionPattern = Regex("^\\d+\\.\\d+\\.\\d+(?:[-+][0-9A-Za-z.-]+)?$")
     private val toolPattern = Regex("^[a-z][a-z0-9_]*(?:\\.[a-z][a-z0-9_]*)?$")
     private val scopePattern = Regex("^[a-z][a-z0-9_.*-]{1,48}$")
-    private val allowedTypes = setOf("builtin", "http", "mcp", "device", "host")
+    private val allowedTypes = setOf("builtin", "http", "mcp", "device", "host", "dex")
     private val allowedConfirmations = setOf("never", "always", "sensitive")
 
     fun parse(text: String): ModuleManifest {
@@ -105,6 +108,13 @@ object ModuleManifests {
         if (m.name.isBlank()) errors += "name_required"
         if (!versionPattern.matches(m.version)) errors += "bad_version:${m.version}"
         if (m.type !in allowedTypes) errors += "unsupported_type:${m.type}"
+        if (m.type == "dex") {
+            if (m.sdkVersion != 1) errors += "unsupported_module_sdk:${m.sdkVersion}"
+            if (m.entryPoint?.matches(Regex("dev\\.afina\\.modules(?:\\.[A-Za-z][A-Za-z0-9_]*)+")) != true) {
+                errors += "bad_entry_point"
+            }
+            if (m.dexSha256?.matches(Regex("[0-9a-f]{64}")) != true) errors += "bad_dex_sha256"
+        }
         if (m.category.isBlank()) warnings += "category_empty"
         if (m.description.isBlank()) warnings += "description_empty"
         if (m.tools.isEmpty()) errors += "tools_required"

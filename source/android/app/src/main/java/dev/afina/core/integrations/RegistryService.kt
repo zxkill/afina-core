@@ -15,7 +15,6 @@ import java.net.HttpURLConnection
 import java.net.InetAddress
 import java.net.Proxy
 import java.net.URL
-import java.security.MessageDigest
 
 /**
  * Official/third-party registry browser. Supported sources are HTTPS JSON
@@ -50,7 +49,9 @@ class RegistryService(
                     message = "Не удалось получить реестр $url. Проверьте интернет или добавьте свой реестр.",
                 )
             val modules = (root["modules"] as? JsonArray)?.mapNotNull { element ->
-                val o = element as? JsonObject ?: return@mapNotNull null
+                val metadata = element as? JsonObject ?: return@mapNotNull null
+                val release = metadata["executable"] as? JsonObject
+                val o = if (release != null) JsonObject(metadata + release) else metadata
                 val id = o.string("id")
                 CatalogModuleDto(
                     id = id,
@@ -88,14 +89,19 @@ class RegistryService(
     }
 
     private fun CatalogResponse.forUser(userId: String) =
-        copy(modules = modules.map { it.copy(installed = runtime.isInstalledFor(userId, it.id)) })
+        copy(modules = modules.map {
+            val installed = runtime.isInstalledFor(userId, it.id)
+            val installedVersion = runtime.module(it.id)?.manifest?.version?.takeIf { installed }
+            it.copy(installed = installed, installedVersion = installedVersion,
+                updateAvailable = installedVersion != null && compareModuleVersions(installedVersion, it.version) < 0)
+        })
 
-    fun installFromCatalog(userId: String, moduleId: String): InstallResponse {
+    fun installFromCatalog(userId: String, moduleId: String, preserveEnabled: Boolean = false): InstallResponse {
         val item = catalog(userId).modules.firstOrNull { it.id == moduleId }
             ?: return InstallResponse(false, "Модуля нет в каталоге.")
         val manifest = item.manifestUrl ?: return InstallResponse(false, "В каталоге отсутствует манифест.")
         return installFromUrl(userId, manifest, item.packageUrl, item.sha256, item.signature, item.official,
-            expectedId = item.id, expectedVersion = item.version)
+            expectedId = item.id, expectedVersion = item.version, enable = !preserveEnabled && !item.installed)
     }
 
     fun addRegistry(url: String): Boolean {
@@ -115,15 +121,16 @@ class RegistryService(
         official: Boolean,
         expectedId: String? = null,
         expectedVersion: String? = null,
+        enable: Boolean = true,
     ): InstallResponse {
         if (!isSafeUrl(manifestUrl)) {
             return InstallResponse(false, "manifestUrl должен быть публичным https-адресом.")
         }
-        val manifestBytes = fetchBytes(manifestUrl, 256 * 1024)
+        val manifestBytes = fetchBytes(manifestUrl, 256 * 1024, redirects = 3)
             ?: return InstallResponse(false, "Не удалось скачать манифест.")
         val packageBytes = if (!packageUrl.isNullOrBlank()) {
             if (!isSafeUrl(packageUrl)) return InstallResponse(false, "packageUrl должен быть публичным https-адресом.")
-            val bytes = fetchBytes(packageUrl, 5 * 1024 * 1024)
+            val bytes = fetchBytes(packageUrl, MAX_PACKAGE_BYTES, redirects = 3)
                 ?: return InstallResponse(false, "Не удалось скачать пакет.")
             if (!sha256.isNullOrBlank()) {
                 if (!shaMatches(bytes, sha256)) {
@@ -133,7 +140,7 @@ class RegistryService(
             bytes
         } else null
         val result = if (packageBytes != null) {
-            installer.installFromZip(packageBytes, official, signature, userId)
+            installer.installFromZip(packageBytes, official, signature, userId, manifestBytes, expectedId, expectedVersion, enable)
         } else {
             if (!sha256.isNullOrBlank() && !shaMatches(manifestBytes, sha256)) {
                 return InstallResponse(false, "SHA-256 манифеста не совпадает.")
@@ -149,8 +156,7 @@ class RegistryService(
     }
 
     private fun shaMatches(bytes: ByteArray, expected: String): Boolean =
-        MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
-            .equals(expected, ignoreCase = true)
+        sha256(bytes).equals(expected, ignoreCase = true)
 
     private fun fetchJson(url: String, limit: Int): JsonObject? {
         val text = fetchText(url, limit) ?: return null
@@ -162,7 +168,7 @@ class RegistryService(
         return String(bytes, Charsets.UTF_8)
     }
 
-    private fun fetchBytes(url: String, limit: Int): ByteArray? {
+    private fun fetchBytes(url: String, limit: Int, redirects: Int = 0): ByteArray? {
         if (!isSafeUrl(url)) return null
         return try {
             val conn = URL(url).openConnection(Proxy.NO_PROXY) as HttpURLConnection
@@ -171,22 +177,25 @@ class RegistryService(
             conn.readTimeout = 15_000
             conn.setRequestProperty("Accept", "application/json, application/zip, */*")
             conn.instanceFollowRedirects = false
-            val code = conn.responseCode
-            if (code !in 200..299) return null
-            val bytes = conn.inputStream.use { input ->
-                val buffer = ByteArray(16 * 1024)
-                val out = java.io.ByteArrayOutputStream()
-                var total = 0
-                while (true) {
-                    val read = input.read(buffer)
-                    if (read <= 0) break
-                    total += read
-                    if (total > limit) return null
-                    out.write(buffer, 0, read)
+            try {
+                val code = conn.responseCode
+                if (code in 300..399 && redirects > 0) {
+                    val location = conn.getHeaderField("Location") ?: return null
+                    return fetchBytes(URL(URL(url), location).toString(), limit, redirects - 1)
                 }
-                out.toByteArray()
-            }
-            bytes
+                if (code !in 200..299 || conn.contentLengthLong > limit) return null
+                conn.inputStream.use { input ->
+                    val buffer = ByteArray(16 * 1024)
+                    val out = java.io.ByteArrayOutputStream()
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read <= 0) break
+                        if (out.size() + read > limit) return null
+                        out.write(buffer, 0, read)
+                    }
+                    out.toByteArray()
+                }
+            } finally { conn.disconnect() }
         } catch (_: Throwable) {
             null
         }
@@ -195,7 +204,7 @@ class RegistryService(
     /** Rejects localhost, private, link-local and metadata endpoints. */
     fun isSafeUrl(raw: String): Boolean {
         val url = runCatching { URL(raw) }.getOrNull() ?: return false
-        if (url.protocol != "https") return false
+        if (url.protocol != "https" || url.userInfo != null) return false
         val host = url.host.lowercase()
         if (host == "localhost" || host.endsWith(".local") || host == "0.0.0.0") return false
         val addresses = runCatching { InetAddress.getAllByName(host) }.getOrNull() ?: return false

@@ -172,7 +172,7 @@ class ToolRuntime(
         val manifest = module(moduleId)?.manifest ?: return false
         val effectiveUser = userId ?: when (manifest.type) {
             "builtin", "device" -> return manifest.defaultEnabled
-            "host" -> if (manifest.permissions.all { it == "public" }) store.firstAdmin()?.userId else null
+            "dex" -> if (manifest.permissions.all { it == "public" }) store.firstAdmin()?.userId else null
             else -> null
         } ?: return false
         if (!isInstalledFor(effectiveUser, moduleId)) return false
@@ -182,7 +182,7 @@ class ToolRuntime(
     fun isInstalledFor(userId: String, moduleId: String): Boolean =
         when (module(moduleId)?.manifest?.type) {
             "builtin", "device" -> true
-            "host" -> store.getSetting("catalog_installed:$userId:$moduleId") == "1"
+            "dex" -> store.getSetting("catalog_installed:$userId:$moduleId") == "1"
             "http" -> store.getUserIntegration(userId, moduleId) != null
             else -> false
         }

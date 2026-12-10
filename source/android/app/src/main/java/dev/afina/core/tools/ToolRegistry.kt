@@ -1,8 +1,5 @@
 package dev.afina.core.tools
 
-import dev.afina.core.memory.MemoryManager
-import dev.afina.core.memory.MemoryRepository
-import dev.afina.core.memory.MemoryRetrieval
 import dev.afina.core.model.*
 import dev.afina.core.scheduler.TaskScheduler
 import dev.afina.core.security.PermissionManager
@@ -17,9 +14,6 @@ data class ToolContext(
     val store: CoreStore,
     val permissions: PermissionManager,
     val actions: DeviceActions,
-    val memoryRepository: MemoryRepository? = null,
-    val memoryManager: MemoryManager? = null,
-    val memoryRetrieval: MemoryRetrieval? = null,
     val scheduler: TaskScheduler? = null,
     val skills: SkillRegistry? = null,
     val web: WebService? = null,

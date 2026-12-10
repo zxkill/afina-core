@@ -54,10 +54,7 @@ class RequestOrchestrator(
     private val permissions: PermissionManager,
     private val memory: MemoryService,
     private val contextBuilder: dev.afina.core.memory.ContextBuilder,
-    private val memoryExtraction: dev.afina.core.memory.MemoryExtractionService? = null,
-    private val memoryRepository: dev.afina.core.memory.MemoryRepository? = null,
-    private val memoryManager: dev.afina.core.memory.MemoryManager? = null,
-    private val memoryRetrieval: dev.afina.core.memory.MemoryRetrieval? = null,
+    private val memoryExtension: (String) -> dev.afina.core.integrations.MemoryExtension? = { null },
     private val agentRuntime: dev.afina.core.agent.AgentRuntime? = null,
     private val web: dev.afina.core.web.WebService? = null,
     private val llm: LlmGateway,
@@ -280,8 +277,8 @@ class RequestOrchestrator(
             val runtime = agentRuntime ?: return errorResult("agent_unavailable", "Агентный runtime недоступен.")
             val baseContext = ToolContext(
                 request = request, params = emptyMap(), store = store, permissions = permissions,
-                actions = deviceActions, memoryRepository = memoryRepository, memoryManager = memoryManager,
-                memoryRetrieval = memoryRetrieval, scheduler = scheduler, skills = skills, web = web,
+                actions = deviceActions,
+                scheduler = scheduler, skills = skills, web = web,
                 sessionId = request.sessionId, diagnostics = diagnostics,
                 cloudTarget = plan.agentState.snapshot.type != "mock" && plan.agentState.snapshot.type != "test",
             )
@@ -347,10 +344,6 @@ class RequestOrchestrator(
                 clock = clock,
                 scheduler = scheduler,
                 diagnostics = diagnostics,
-                memoryRepository = memoryRepository,
-                memoryManager = memoryManager,
-                memoryRetrieval = memoryRetrieval,
-                memoryExtraction = memoryExtraction,
                 clientTool = onClientTool,
             ))
         }
@@ -413,8 +406,8 @@ class RequestOrchestrator(
                 ?: throw LlmException("provider_missing", "no provider configured for agent")
             val baseContext = dev.afina.core.tools.ToolContext(
                 request = request, params = emptyMap(), store = store, permissions = permissions,
-                actions = deviceActions, memoryRepository = memoryRepository, memoryManager = memoryManager,
-                memoryRetrieval = memoryRetrieval, scheduler = scheduler, skills = skills, web = web,
+                actions = deviceActions,
+                scheduler = scheduler, skills = skills, web = web,
                 sessionId = request.sessionId, diagnostics = diagnostics,
                 cloudTarget = snapshot.type != "mock" && snapshot.type != "test",
                 clientTool = onClientTool,
@@ -469,7 +462,7 @@ class RequestOrchestrator(
             try {
                 val conv = memory.saveTurn(request, request.content, outcome.text)
                 if (conv != null && request.effectiveUserId != null) {
-                    memoryExtraction?.enqueue(request.effectiveUserId, conv)
+                    memoryExtension(request.effectiveUserId)?.enqueue(request.effectiveUserId, conv)
                 }
             } catch (_: Throwable) {}
         }

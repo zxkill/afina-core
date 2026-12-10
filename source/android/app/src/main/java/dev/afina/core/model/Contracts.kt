@@ -184,10 +184,6 @@ data class SkillContext(
     val clock: () -> Long = { System.currentTimeMillis() },
     val scheduler: dev.afina.core.scheduler.TaskScheduler? = null,
     val diagnostics: (() -> Map<String, Any?>)? = null,
-    val memoryRepository: dev.afina.core.memory.MemoryRepository? = null,
-    val memoryManager: dev.afina.core.memory.MemoryManager? = null,
-    val memoryRetrieval: dev.afina.core.memory.MemoryRetrieval? = null,
-    val memoryExtraction: dev.afina.core.memory.MemoryExtractionService? = null,
     /** Sends a device tool call to the connected client (ТЗ §11.5). */
     val clientTool: (suspend (deviceId: String, tool: String, args: kotlinx.serialization.json.JsonObject, timeoutMs: Long) -> kotlinx.serialization.json.JsonObject?)? = null,
 )

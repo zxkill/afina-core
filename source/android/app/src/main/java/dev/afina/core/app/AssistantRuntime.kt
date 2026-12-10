@@ -66,22 +66,8 @@ class AssistantRuntime(val context: Context) {
     val memory = MemoryService(store)
     val llm = LlmGateway(store, metrics)
     val memoryRepository = dev.afina.core.memory.MemoryRepository(context, store)
-    val embeddingModel = dev.afina.core.memory.EmbeddingFactory.create(context, store)
-    val memoryRetrieval = dev.afina.core.memory.MemoryRetrieval(memoryRepository, embeddingModel)
-    val contextBuilder = dev.afina.core.memory.ContextBuilder(store, memoryRepository, memoryRetrieval, memory) {
-        toolRuntime.isModuleEnabled(it, "memory")
-    }
-    val memoryManager = dev.afina.core.memory.MemoryManager(memoryRepository, events) { item ->
-        scope.launch {
-            try { memoryRetrieval.index(item) } catch (_: Throwable) {}
-        }
-    }
-    val memoryExtractor = dev.afina.core.memory.LocalMemoryExtractor()
+    val contextBuilder = dev.afina.core.memory.ContextBuilder(store, memoryRepository, ::memoryExtensionFor)
     val memoryBackup = dev.afina.core.memory.MemoryBackupService(store, memoryRepository)
-    val llmMemoryExtractor = dev.afina.core.memory.LlmMemoryExtractor(llm, memoryRepository, store)
-    val memoryExtraction = dev.afina.core.memory.MemoryExtractionService(
-        store, memoryRepository, memoryRetrieval, memoryExtractor, llmMemoryExtractor, memoryManager, events, metrics,
-    ) { toolRuntime.isModuleEnabled(it, "memory") }
     val speech = SpeechService(context, store, metrics)
     private val speechModels = dev.afina.core.setup.SpeechModels(context)
     val speechPreparation = speechModels.state
@@ -231,26 +217,27 @@ class AssistantRuntime(val context: Context) {
         runCatching { web.ensureStandaloneDefault() }
     }
     val tools = ToolRegistry()
-    val weather = WeatherSkill()
     /** Thin modular core: every tool call passes through this runtime. */
     val toolRuntime = ToolRuntime(store, permissions)
     val oauth = OAuthService(store)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val integrations = IntegrationService(store, toolRuntime, oauth)
     val moduleInstaller = ModuleInstaller(
         store, toolRuntime, context.filesDir,
         officialKey = context.assets.open("public-key.txt").bufferedReader().use { it.readText().trim() },
-        hostAdapter = { manifest ->
-            when (manifest.id) {
-                "weather" -> WeatherModule(weather, manifest)
-                "memory" -> MemoryModule(store, memoryRepository, memoryManager, memoryRetrieval, permissions, manifest)
-                "dev.afina.email" -> EmailModule(oauth, manifest)
-                else -> null
-            }
-        },
+        loadCode = ModuleCodeLoader(ModuleHost(
+            context, store, permissions, oauth, memoryRepository, events, metrics, llm, scope,
+            toolRuntime::isModuleEnabled,
+        ))::load,
         serverVersion = { appVersion },
     )
     val registry = RegistryService(context, store, moduleInstaller, toolRuntime)
     val skills = SkillRegistry()
+
+    fun weatherExtension(): WeatherExtension? = toolRuntime.module("weather")?.builtin as? WeatherExtension
+    fun memoryExtension(): MemoryExtension? = toolRuntime.module("memory")?.builtin as? MemoryExtension
+    private fun memoryExtensionFor(userId: String): MemoryExtension? =
+        if (toolRuntime.isModuleEnabled(userId, "memory")) memoryExtension() else null
 
     init {
         tools.register(VolumeTool())
@@ -296,10 +283,7 @@ class AssistantRuntime(val context: Context) {
         permissions = permissions,
         memory = memory,
         contextBuilder = contextBuilder,
-        memoryExtraction = memoryExtraction,
-        memoryRepository = memoryRepository,
-        memoryManager = memoryManager,
-        memoryRetrieval = memoryRetrieval,
+        memoryExtension = ::memoryExtensionFor,
         agentRuntime = agentRuntime,
         web = web,
         llm = llm,
@@ -312,10 +296,9 @@ class AssistantRuntime(val context: Context) {
         synthesizer = { text -> speech.synthesize(text) },
     )
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var speechSetupJob: Job? = null
     private var updateJob: Job? = null
-    private val memoryWorker = dev.afina.core.memory.MemoryWorker(scope, memoryExtraction, metrics)
+    private var moduleMigration: Job? = null
     private val audio = context.getSystemService(AudioManager::class.java)
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -444,7 +427,17 @@ class AssistantRuntime(val context: Context) {
     @Synchronized
     fun startBackground() {
         scheduler.start()
-        memoryWorker.start()
+        moduleInstaller.setBackgroundActive(true)
+        if (moduleMigration?.isActive != true) moduleMigration = scope.launch {
+            for (id in store.listInstalledModules().filter { it.type == "host" }.map { it.moduleId }.distinct()) {
+                val owner = store.listUsers().firstOrNull {
+                    store.getSetting("catalog_installed:${it.userId}:$id") == "1"
+                } ?: continue
+                if (toolRuntime.module(id) == null && registry.installFromCatalog(owner.userId, id, preserveEnabled = true).installed) {
+                    refreshToolAdapters()
+                }
+            }
+        }
         prepareSpeech()
         if (updates.supported && updateJob?.isActive != true) updateJob = scope.launch { updates.watch() }
         llm.reload()
@@ -512,9 +505,10 @@ class AssistantRuntime(val context: Context) {
 
     fun shutdown() {
         stopPreparation()
+        moduleMigration?.cancel()
         stopServer()
         scheduler.stop()
-        memoryWorker.stop()
+        moduleInstaller.setBackgroundActive(false)
         speech.release()
         try { store.closeStore() } catch (_: Throwable) {}
     }
@@ -580,7 +574,7 @@ class AssistantRuntime(val context: Context) {
             "llmSpendToday" to (llmStats["spendToday"] ?: 0.0),
             "databaseMessages" to store.messageCount(),
             "schemaVersion" to store.schemaVersion(),
-            "embeddingModel" to embeddingModel.id,
+            "embeddingModel" to (memoryExtension()?.embeddingId ?: "unavailable"),
             "serverRunning" to isServerRunning(),
             "boundAddress" to boundAddress,
             "tlsFingerprint" to tlsFingerprint,

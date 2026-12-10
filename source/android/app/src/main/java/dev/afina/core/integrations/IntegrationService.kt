@@ -60,7 +60,7 @@ class IntegrationService(
                 secretFields = secretFields(userId, manifest.id),
                 oauthSupported = manifest.auth != null,
                 authorized = oauth?.isAuthorized(userId, manifest.id) ?: false,
-                canRemove = manifest.type in setOf("http", "host"),
+                canRemove = manifest.type in setOf("http", "dex"),
             )
         }
     }

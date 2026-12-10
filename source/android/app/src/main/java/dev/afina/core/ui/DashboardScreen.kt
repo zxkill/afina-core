@@ -48,7 +48,7 @@ import dev.afina.core.model.IntegrationDto
 import dev.afina.core.model.ServerStage
 import dev.afina.core.model.ServerState
 import dev.afina.core.observability.RequestTrace
-import dev.afina.core.skills.WeatherSkill
+import dev.afina.core.integrations.WeatherSnapshot
 import dev.afina.core.storage.TaskRecord
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -120,7 +120,7 @@ fun DashboardScreen(
     val context = LocalContext.current
     val settings = runtime.settings
     var dash by remember { mutableStateOf(DashSnapshot()) }
-    var weather by remember { mutableStateOf<WeatherSkill.WeatherSnapshot?>(null) }
+    var weather by remember { mutableStateOf<WeatherSnapshot?>(null) }
     var weatherError by remember { mutableStateOf(false) }
     var reminder by remember { mutableStateOf<ReminderSnapshot?>(null) }
     var mail by remember { mutableStateOf<MailSnapshot?>(null) }
@@ -171,13 +171,13 @@ fun DashboardScreen(
             return@LaunchedEffect
         }
         weatherError = false
-        val result = runCatching { runtime.weather.snapshot("Магнитогорск") }
+        val result = runCatching { requireNotNull(runtime.weatherExtension()).snapshot("Магнитогорск") }
         weather = result.getOrNull()
         weatherError = result.isFailure
         if (weatherRefresh > 0) return@LaunchedEffect
         while (true) {
             delay(settings.getInt("weather_refresh_min") * 60_000L)
-            val next = runCatching { runtime.weather.snapshot("Магнитогорск") }
+            val next = runCatching { requireNotNull(runtime.weatherExtension()).snapshot("Магнитогорск") }
             weather = next.getOrNull()
             weatherError = next.isFailure
         }
@@ -278,7 +278,7 @@ private fun ActiveScene(
     oled: OledController,
     dash: DashSnapshot,
     state: ServerState,
-    weather: WeatherSkill.WeatherSnapshot?,
+    weather: WeatherSnapshot?,
     weatherError: Boolean,
     reminder: ReminderSnapshot?,
     mail: MailSnapshot?,
@@ -339,7 +339,7 @@ private fun NowPage(
     wide: Boolean,
     dash: DashSnapshot,
     state: ServerState,
-    weather: WeatherSkill.WeatherSnapshot?,
+    weather: WeatherSnapshot?,
     weatherError: Boolean,
     reminder: ReminderSnapshot?,
     mail: MailSnapshot?,
@@ -449,7 +449,7 @@ private fun activeCards(
     state: ServerState,
     reminder: ReminderSnapshot?,
     mail: MailSnapshot?,
-    weather: WeatherSkill.WeatherSnapshot?,
+    weather: WeatherSnapshot?,
 ): List<CardKind> = buildList {
     if (state.stage == ServerStage.ERROR) add(CardKind.ERROR)
     if (reminder != null) add(CardKind.REMINDER)
@@ -525,7 +525,7 @@ private fun ActivityList(traces: List<RequestTrace>, onOpenPanel: (String?, Stri
 @Composable
 private fun HomePage(
     state: ServerState,
-    weather: WeatherSkill.WeatherSnapshot?,
+    weather: WeatherSnapshot?,
     weatherError: Boolean,
     reminder: ReminderSnapshot?,
     mail: MailSnapshot?,
@@ -715,7 +715,7 @@ private fun ErrorCard(state: ServerState, onOpenPanel: (String?, String?) -> Uni
 
 @Composable
 private fun WeatherCard(
-    weather: WeatherSkill.WeatherSnapshot?,
+    weather: WeatherSnapshot?,
     error: Boolean,
     onRefresh: () -> Unit,
     onLongPress: (() -> Unit)? = null,

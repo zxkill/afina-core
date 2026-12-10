@@ -55,9 +55,12 @@ internal fun ModuleCatalogScreen(api: LocalApi, onInstalled: () -> Unit) {
                     Text(module.name, style = MaterialTheme.typography.titleMedium)
                     Text(module.description)
                     if (module.installed) {
-                        Text("Установлен · ${module.version}")
-                    } else {
-                        Button(onClick = { pending = module }, enabled = !working) { Text("Установить") }
+                        Text("Установлен · ${module.installedVersion ?: module.version}")
+                    }
+                    if (!module.installed || module.updateAvailable) {
+                        Button(onClick = { pending = module }, enabled = !working) {
+                            Text(if (module.updateAvailable) "Обновить до ${module.version}" else "Установить")
+                        }
                     }
                 }
             }
@@ -72,7 +75,7 @@ internal fun ModuleCatalogScreen(api: LocalApi, onInstalled: () -> Unit) {
     pending?.let { module ->
         AlertDialog(
             onDismissRequest = { pending = null },
-            title = { Text("Установить «${module.name}»?") },
+            title = { Text(if (module.updateAvailable) "Обновить «${module.name}»?" else "Установить «${module.name}»?") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(module.description)
@@ -104,7 +107,7 @@ internal fun ModuleCatalogScreen(api: LocalApi, onInstalled: () -> Unit) {
                             working = false
                         }
                     }
-                }) { Text("Установить") }
+                }) { Text(if (module.updateAvailable) "Обновить" else "Установить") }
             },
             dismissButton = { TextButton(onClick = { pending = null }) { Text("Отмена") } },
         )

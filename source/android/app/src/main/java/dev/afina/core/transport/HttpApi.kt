@@ -904,7 +904,7 @@ fun Application.apiModule(runtime: AssistantRuntime) {
                 val item = if (body.space == "personal" && owner != null) {
                     val key = "manual:" + body.type.take(24).lowercase() + ":" +
                         body.content.lowercase().replace('ё', 'е').replace(Regex("[^а-яa-z0-9]+"), "-").trim('-').take(80)
-                    val applied = runtime.memoryManager.apply(owner, MemoryCandidate(
+                    val applied = runtime.requireMemoryExtension().apply(owner, MemoryCandidate(
                         id = "cand_" + runtime.store.random(12), space = "personal", ownerUserId = owner,
                         type = body.type.take(32), recordKey = key, content = body.content,
                         structured = null, confidence = body.confidence.coerceIn(0f, 1f), salience = 0.7f,
@@ -929,7 +929,7 @@ fun Application.apiModule(runtime: AssistantRuntime) {
                 }
                 if (item != null) {
                     runtime.memoryRepository.index(item.id, item.content)
-                    runtime.memoryRetrieval.index(item)
+                    runtime.requireMemoryExtension().index(item)
                     runtime.events.publish("MemoryUpdated", mapOf("space" to body.space, "recordId" to item.id), persistent = true)
                     call.respond(item)
                 } else {
@@ -976,8 +976,8 @@ fun Application.apiModule(runtime: AssistantRuntime) {
                     ?: throw ApiException(HttpStatusCode.BadRequest, "bad_space", "bad space")
                 if (!decision.allowed) throw ApiException(HttpStatusCode.Forbidden, "permission_denied", decision.reason)
                 val results = if (space == "personal")
-                    runtime.memoryRetrieval.search(p.userId!!, query, "personal", 20, includeFamily = true)
-                else runtime.memoryRetrieval.search(p.userId ?: "", query, space, 20)
+                    runtime.requireMemoryExtension().search(p.userId!!, query, "personal", 20, includeFamily = true)
+                else runtime.requireMemoryExtension().search(p.userId ?: "", query, space, 20)
                 call.respond(MemorySearchResponse(query, results))
             }
 
@@ -1021,8 +1021,8 @@ fun Application.apiModule(runtime: AssistantRuntime) {
                     setOf(MemoryStatus.ACTIVE), 100_000).size
                 call.respond(MemoryStatsResponse(personal, family,
                     runtime.memoryRepository.countJobs(),
-                    runtime.memoryRepository.countEmbeddings(runtime.embeddingModel.id),
-                    runtime.embeddingModel.id))
+                    runtime.memoryRepository.countEmbeddings(runtime.requireMemoryExtension().embeddingId),
+                    runtime.requireMemoryExtension().embeddingId))
             }
             get("/memory/candidates") {
                 val p = call.requirePrincipal(runtime) ?: return@get
@@ -1042,7 +1042,7 @@ fun Application.apiModule(runtime: AssistantRuntime) {
                 if (!decision.allowed) throw ApiException(HttpStatusCode.Forbidden, "permission_denied", decision.reason)
                 val approved = candidate.copy(origin = MemoryOrigin.USER_STATED, confidence = 1.0f,
                     sourceId = "candidate:approved", createdAt = System.currentTimeMillis())
-                val applied = runtime.memoryManager.apply(p.userId, approved)
+                val applied = runtime.requireMemoryExtension().apply(p.userId, approved)
                 if (applied.recordId == null) throw ApiException(HttpStatusCode.Conflict, "memory_rejected", applied.reason)
                 runtime.memoryRepository.deleteCandidate(id, p.userId)
                 call.respond(toJson(mapOf("approved" to true, "recordId" to applied.recordId)))
@@ -1071,7 +1071,7 @@ fun Application.apiModule(runtime: AssistantRuntime) {
                 if (!decision.allowed) throw ApiException(HttpStatusCode.Forbidden, "permission_denied", decision.reason)
                 val id = call.parameters["id"] ?: throw ApiException(HttpStatusCode.BadRequest, "id_required", "id required")
                 val body = call.receiveLimitedJson<ConflictResolveRequest>(8 * 1024)
-                val applied = runtime.memoryManager.resolveConflict(p.userId, id, body.keep)
+                val applied = runtime.requireMemoryExtension().resolveConflict(p.userId, id, body.keep)
                 if (applied.recordId == null) {
                     throw ApiException(HttpStatusCode.Conflict, "conflict_not_resolved", applied.reason)
                 }
@@ -1120,14 +1120,14 @@ fun Application.apiModule(runtime: AssistantRuntime) {
                 val conv = body.conversationId
                     ?: runtime.store.conversationForSession(call.request.queryParameters["sessionId"], p.userId, p.deviceId)
                     ?: throw ApiException(HttpStatusCode.BadRequest, "conversation_required", "conversation not found")
-                val job = runtime.memoryExtraction.enqueue(p.userId, conv)
+                val job = runtime.requireMemoryExtension().enqueue(p.userId, conv)
                 call.respond(MemoryExtractResponse(job))
             }
 
             post("/memory/process") {
                 val p = call.requirePrincipal(runtime) ?: return@post
                 if (p.role != Role.ADMIN) throw ApiException(HttpStatusCode.Forbidden, "admin_required", "admin required")
-                val processed = runtime.memoryExtraction.processDue()
+                val processed = runtime.requireMemoryExtension().processDue()
                 call.respond(MemoryExtractResponse(null, processed))
             }
 
@@ -1338,14 +1338,8 @@ fun Application.apiModule(runtime: AssistantRuntime) {
                     throw ApiException(HttpStatusCode.BadRequest, "device_cannot_remove", "device module is built into the client")
                 }
                 val userId = p.userId!!
-                if (!runtime.toolRuntime.isInstalledFor(userId, id)) {
-                    throw ApiException(HttpStatusCode.NotFound, "module_not_found", "module is not installed")
-                }
-                runtime.store.deleteIntegrationSecrets(userId, id)
-                runtime.store.deleteUserIntegration(userId, id)
-                if (module.manifest.type == "host") runtime.store.setSetting("catalog_installed:$userId:$id", "0")
-                val removedPackage = runtime.store.listUsers().none { runtime.toolRuntime.isInstalledFor(it.userId, id) }
-                if (removedPackage) runtime.moduleInstaller.remove(id)
+                val removedPackage = runtime.moduleInstaller.removeFor(userId, id)
+                    ?: throw ApiException(HttpStatusCode.NotFound, "module_not_found", "module is not installed")
                 runtime.refreshToolAdapters()
                 call.respond(toJson(mapOf("removed" to true, "packageRemoved" to removedPackage)))
             }
@@ -2209,13 +2203,13 @@ fun Application.apiModule(runtime: AssistantRuntime) {
                     call.requireAdmin(runtime)
                     var count = 0
                     for (u in runtime.store.listUsers()) {
-                        runtime.memoryRetrieval.indexAll(u.userId, "personal")
+                        runtime.requireMemoryExtension().indexAll(u.userId, "personal")
                         count += runtime.memoryRepository.listItems("personal", u.userId,
                             setOf(MemoryStatus.ACTIVE), 100_000).size
                     }
-                    runtime.memoryRetrieval.indexAll("", "family")
-                    runtime.memoryRetrieval.indexAll("", "assistant")
-                    call.respond(toJson(mapOf("indexed" to count, "model" to runtime.embeddingModel.id)))
+                    runtime.requireMemoryExtension().indexAll("", "family")
+                    runtime.requireMemoryExtension().indexAll("", "assistant")
+                    call.respond(toJson(mapOf("indexed" to count, "model" to runtime.requireMemoryExtension().embeddingId)))
                 }
                 post("/embeddings/model") {
                     val p = call.requireAdminStrong(runtime)
@@ -2498,6 +2492,9 @@ private fun ApplicationCall.sessionFor(
     if (!create) return null
     return runtime.store.createSession(principal.deviceId, userId, status, authLevel).sessionId
 }
+
+private fun AssistantRuntime.requireMemoryExtension() = memoryExtension()
+    ?: throw ApiException(HttpStatusCode.Conflict, "module_required", "Установите и включите модуль «Память».")
 
 private fun memoryDecision(
     runtime: AssistantRuntime,

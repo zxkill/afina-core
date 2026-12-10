@@ -12,9 +12,7 @@ import dev.afina.core.storage.CoreStore
 class ContextBuilder(
     private val store: CoreStore,
     private val repo: MemoryRepository,
-    private val retrieval: MemoryRetrieval,
-    private val memory: MemoryService,
-    private val memoryEnabled: (String) -> Boolean = { true },
+    private val memoryExtension: (String) -> dev.afina.core.integrations.MemoryExtension?,
 ) {
     suspend fun build(
         request: CoreRequest,
@@ -77,7 +75,8 @@ class ContextBuilder(
             excluded += "dialogue_optout"
         }
 
-        if (memoryEnabled(userId)) {
+        val retrieval = memoryExtension(userId)
+        if (retrieval != null) {
             // Relevant memories; retrieval already filters owner/space.
             val memories = retrieval.search(userId, request.content, "personal", 8, includeFamily = true, now = now)
             for (r in memories) {

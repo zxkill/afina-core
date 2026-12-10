@@ -1,0 +1,82 @@
+package dev.afina.core.integrations
+
+import android.content.Context
+import dalvik.system.InMemoryDexClassLoader
+import dev.afina.core.events.EventBus
+import dev.afina.core.llm.LlmGateway
+import dev.afina.core.memory.MemoryCandidate
+import dev.afina.core.memory.MemoryItem
+import dev.afina.core.memory.MemoryRepository
+import dev.afina.core.memory.RetrievedMemory
+import dev.afina.core.observability.MetricsRegistry
+import dev.afina.core.security.PermissionManager
+import dev.afina.core.storage.CoreStore
+import kotlinx.coroutines.CoroutineScope
+import java.nio.ByteBuffer
+
+/** Module SDK v1, available only to packages signed with Afina's catalog key. */
+interface ModuleFactory {
+    fun create(host: ModuleHost, manifest: ModuleManifest): BuiltinModule
+}
+
+class ModuleHost(
+    val context: Context,
+    val store: CoreStore,
+    val permissionManager: PermissionManager,
+    val oauth: OAuthService,
+    val memoryRepository: MemoryRepository,
+    val events: EventBus,
+    val metrics: MetricsRegistry,
+    val llm: LlmGateway,
+    val scope: CoroutineScope,
+    val isEnabled: (userId: String, moduleId: String) -> Boolean,
+)
+
+interface ModuleLifecycle {
+    fun start()
+    fun stop()
+}
+
+interface WeatherExtension {
+    suspend fun snapshot(city: String): WeatherSnapshot
+}
+
+data class WeatherSnapshot(
+    val city: String,
+    val temperature: Int,
+    val feelsLike: Int?,
+    val condition: String,
+    val windMs: Int?,
+    val minToday: Int?,
+    val maxToday: Int?,
+    val precipitationChance: Int?,
+    val updatedAt: Long,
+    val latitude: Double,
+    val longitude: Double,
+    val text: String,
+)
+
+data class MemoryApplyResult(val recordId: String?, val action: String, val conflictId: String? = null, val reason: String = "")
+
+interface MemoryExtension {
+    val embeddingId: String
+    fun apply(userId: String, candidate: MemoryCandidate): MemoryApplyResult
+    fun resolveConflict(userId: String, conflictId: String, keep: String): MemoryApplyResult
+    fun enqueue(userId: String, conversationId: String): String?
+    suspend fun processDue(): Int
+    suspend fun index(item: MemoryItem)
+    suspend fun indexAll(userId: String, space: String)
+    suspend fun search(userId: String, query: String, space: String, limit: Int,
+                       includeFamily: Boolean = false, now: Long = System.currentTimeMillis()): List<RetrievedMemory>
+}
+
+internal class ModuleCodeLoader(private val host: ModuleHost) {
+    fun load(manifest: ModuleManifest, dex: ByteArray): BuiltinModule {
+        val loader = InMemoryDexClassLoader(ByteBuffer.wrap(dex).asReadOnlyBuffer(), ModuleFactory::class.java.classLoader)
+        val entry = loader.loadClass(requireNotNull(manifest.entryPoint)).asSubclass(ModuleFactory::class.java)
+        require(entry.classLoader === loader) { "Точка входа отсутствует в пакете модуля." }
+        val module = entry.getConstructor().newInstance().create(host, manifest)
+        require(module.manifest == manifest) { "Код модуля вернул другой манифест." }
+        return module
+    }
+}
