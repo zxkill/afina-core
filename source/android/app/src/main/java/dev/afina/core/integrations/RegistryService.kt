@@ -73,7 +73,7 @@ class RegistryService(
                 )
             }.orEmpty()
             CatalogResponse(
-                name = root.string("name").ifBlank { "Jarvis Integrations" },
+                name = root.string("name").ifBlank { "Афина" },
                 updatedAt = root.string("updatedAt"),
                 modules = modules,
             )

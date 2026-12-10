@@ -81,7 +81,11 @@ jobs:
           trap 'rm -f -- "$AFINA_KEYSTORE_FILE"' EXIT
           printf '%s' "$AFINA_KEYSTORE_B64" | base64 --decode > "$AFINA_KEYSTORE_FILE"
           unset AFINA_KEYSTORE_B64
-          ./gradlew --no-daemon :app:assembleRelease "-PafinaReleaseRepository=$GITHUB_REPOSITORY"
+          # Lint is not part of the signed artifact. Skipping its dynamic
+          # dependencies keeps releases independent of Maven Central 429s.
+          ./gradlew --no-daemon :app:assembleRelease \
+            "-PafinaReleaseRepository=$GITHUB_REPOSITORY" \
+            -x lintVitalAnalyzeRelease -x lintVitalReportRelease -x lintVitalRelease
       - name: Prepare release assets
         if: steps.existing.outputs.published != 'true'
         run: |

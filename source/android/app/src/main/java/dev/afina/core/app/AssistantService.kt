@@ -180,7 +180,7 @@ class AssistantService : Service() {
         try {
             val nsd = getSystemService(Context.NSD_SERVICE) as NsdManager
             val info = NsdServiceInfo().apply {
-                serviceName = "Jarvis Core"
+                serviceName = "Афина"
                 serviceType = "_jarvis._tcp."
                 port = 8443
                 setAttribute("version", runtime.version)
@@ -252,7 +252,7 @@ class AssistantService : Service() {
         val mutePending = PendingIntent.getService(this, 5, muteIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("Jarvis Core")
+            .setContentTitle("Афина")
             .setContentText(text)
             .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
             .setOngoing(true)

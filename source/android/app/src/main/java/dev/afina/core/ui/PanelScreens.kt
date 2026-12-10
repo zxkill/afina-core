@@ -678,7 +678,7 @@ fun JournalScreen(
 
     fun copyDiagnostics() {
         val text = buildString {
-            appendLine("Jarvis Core — обезличенная диагностика")
+            appendLine("Афина — обезличенная диагностика")
             appendLine("Время: ${formatPanelTime(System.currentTimeMillis())}")
             appendLine("Событий: ${filtered.size}")
             filtered.take(50).forEach { trace ->
@@ -1051,7 +1051,7 @@ private fun MetricBlock(title: String, value: String) {
 }
 
 private fun anonymizedTrace(trace: RequestTrace): String = buildString {
-    appendLine("Jarvis Core — карточка команды")
+    appendLine("Афина — карточка команды")
     appendLine("requestId: ${trace.requestId}")
     appendLine("time: ${formatPanelTime(trace.createdAt)}")
     appendLine("origin: ${trace.origin}")
@@ -1410,7 +1410,7 @@ private fun IntegrationCard(
                 Column(Modifier.weight(1f)) {
                     Text(module.name, style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "${module.type} · ${module.version} · ${module.author.ifBlank { "Jarvis Core" }}",
+                        "${module.type} · ${module.version} · ${module.author.ifBlank { "Афина" }}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

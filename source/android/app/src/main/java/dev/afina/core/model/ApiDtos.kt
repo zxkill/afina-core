@@ -330,7 +330,7 @@ data class InstallResponse(
 @Serializable
 data class CatalogResponse(
     val schema: Int = 1,
-    val name: String = "Jarvis Integrations",
+    val name: String = "Афина",
     val updatedAt: String = "",
     val modules: List<CatalogModuleDto> = emptyList(),
     val message: String? = null,

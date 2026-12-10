@@ -155,7 +155,7 @@ class TlsProxy(
         val keyPair = KeyPairGenerator.getInstance("RSA").apply {
             initialize(2048, SecureRandom())
         }.generateKeyPair()
-        val subject = X500Name("CN=afina.local, O=Jarvis Core, C=RU")
+        val subject = X500Name("CN=afina.local, O=Afina, C=RU")
         val now = Date()
         val notAfter = Date(now.time + 3650L * 24 * 3600 * 1000)
         val builder = JcaX509v3CertificateBuilder(

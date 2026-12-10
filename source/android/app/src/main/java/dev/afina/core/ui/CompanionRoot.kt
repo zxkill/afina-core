@@ -204,7 +204,7 @@ private fun MainShell(
             TopAppBar(
                 title = {
                     Column {
-                        Text("Jarvis Core", style = MaterialTheme.typography.titleLarge)
+                        Text("Афина", style = MaterialTheme.typography.titleLarge)
                         Text(
                             sectionTitles.getOrElse(tab) { "Панель управления" },
                             style = MaterialTheme.typography.bodySmall,

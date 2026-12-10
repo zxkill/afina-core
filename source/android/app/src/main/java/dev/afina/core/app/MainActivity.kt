@@ -140,7 +140,7 @@ class MainActivity : AppCompatActivity() {
         val scroll = ScrollView(this).apply { addView(root) }
         setContentView(scroll)
 
-        root.addView(title("Jarvis Core — CORE-002.2"))
+        root.addView(title("Афина — диагностика сервера"))
         statusText = text("Сервер: проверка…")
         root.addView(statusText)
 

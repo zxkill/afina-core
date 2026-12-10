@@ -472,7 +472,7 @@ private fun ActivityPage(
         Spacer(Modifier.height(8.dp))
         Text("АКТИВНОСТЬ", color = TextMuted, fontSize = 11.sp, letterSpacing = 2.sp)
         Text(
-            "${dash.version.ifBlank { "JARVIS CORE" }} · ${formatUptime(dash.uptimeS)}",
+            "${dash.version.ifBlank { "AFINA CORE" }} · ${formatUptime(dash.uptimeS)}",
             color = TextPrimary,
             fontSize = 14.sp,
         )
@@ -546,7 +546,7 @@ private fun HomePage(
         }
         HairlineCard(Modifier.fillMaxWidth()) {
             SectionLabel("УСТРОЙСТВО")
-            Text(dash.version.ifBlank { "JARVIS CORE" }, color = TextPrimary, fontSize = 14.sp, fontFamily = FontFamily.Monospace)
+            Text(dash.version.ifBlank { "AFINA CORE" }, color = TextPrimary, fontSize = 14.sp, fontFamily = FontFamily.Monospace)
             Text("${dash.address}:8443 · ${formatUptime(dash.uptimeS)}", color = TextMuted, fontSize = 11.sp)
             Text("Состояние: ${stageLabel(state.stage)} · модель ${llmLabel(dash.llmState)}", color = TextMuted, fontSize = 11.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -804,7 +804,7 @@ private fun SceneHeader(dash: DashSnapshot, battery: BatteryState, onOpenPanel: 
     ) {
         Column(Modifier.weight(1f)) {
             Text(
-                "JARVIS CORE",
+                "AFINA CORE",
                 color = TextPrimary,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Bold,

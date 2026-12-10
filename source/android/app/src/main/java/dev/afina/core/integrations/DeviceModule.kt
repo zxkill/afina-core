@@ -29,7 +29,7 @@ internal class DeviceModule(
         id = "android-device",
         name = "Этот телефон",
         version = "1.0.0",
-        author = "Jarvis Core",
+        author = "Afina Core",
         description = "Часы, календарь, контакты, настройки, батарея, громкость и фонарик Android.",
         type = "device",
         category = "device",
