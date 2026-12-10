@@ -25,7 +25,13 @@ jobs:
         run: test -r "$ANDROID_HOME/platforms/android-35/android.jar"
       - name: Test and build APK
         working-directory: source/android
-        run: ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug
+        run: |
+          for attempt in 1 2 3; do
+            echo "Gradle attempt $attempt"
+            ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug && exit 0
+            sleep $((attempt * 20))
+          done
+          exit 1
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: afina-core-debug
@@ -83,9 +89,14 @@ jobs:
           unset AFINA_KEYSTORE_B64
           # Lint is not part of the signed artifact. Skipping its dynamic
           # dependencies keeps releases independent of Maven Central 429s.
-          ./gradlew --no-daemon :app:assembleRelease \
-            "-PafinaReleaseRepository=$GITHUB_REPOSITORY" \
-            -x lintVitalAnalyzeRelease -x lintVitalReportRelease -x lintVitalRelease
+          for attempt in 1 2 3; do
+            echo "Gradle attempt $attempt"
+            ./gradlew --no-daemon :app:assembleRelease \
+              "-PafinaReleaseRepository=$GITHUB_REPOSITORY" \
+              -x lintVitalAnalyzeRelease -x lintVitalReportRelease -x lintVitalRelease && exit 0
+            sleep $((attempt * 20))
+          done
+          exit 1
       - name: Prepare release assets
         if: steps.existing.outputs.published != 'true'
         run: |
