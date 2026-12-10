@@ -72,7 +72,11 @@ interface MemoryExtension {
 
 internal class ModuleCodeLoader(private val host: ModuleHost) {
     fun load(manifest: ModuleManifest, dex: ByteArray): BuiltinModule {
-        val loader = InMemoryDexClassLoader(ByteBuffer.wrap(dex).asReadOnlyBuffer(), ModuleFactory::class.java.classLoader)
+        val buffer = ByteBuffer.allocateDirect(dex.size).apply {
+            put(dex)
+            flip()
+        }
+        val loader = InMemoryDexClassLoader(buffer.asReadOnlyBuffer(), ModuleFactory::class.java.classLoader)
         val entry = loader.loadClass(requireNotNull(manifest.entryPoint)).asSubclass(ModuleFactory::class.java)
         require(entry.classLoader === loader) { "Точка входа отсутствует в пакете модуля." }
         val module = entry.getConstructor().newInstance().create(host, manifest)
