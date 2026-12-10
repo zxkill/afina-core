@@ -1,0 +1,274 @@
+<p align="center">
+  <img src="source/android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" width="96" height="96" alt="Afina Core icon">
+</p>
+
+# Afina Core
+
+**A voice assistant and a local HTTPS server in one Android app.**
+Afina listens for the wake word “Afina”, answers with speech, runs phone
+commands and talks to an LLM with no API key or setup. The server is reachable
+by clients on the local network over TLS, and add-ons — weather, memory and
+mail — are installed from a catalog separately from the core.
+
+[Русский](README.md) · **English**
+
+[![Latest release](https://img.shields.io/github/v/release/zxkill/afina-core?style=flat-square&label=release&color=7c5cff)](https://github.com/zxkill/afina-core/releases/latest)
+[![Build](https://github.com/zxkill/afina-core/actions/workflows/android.yml/badge.svg?branch=main)](https://github.com/zxkill/afina-core/actions/workflows/android.yml)
+[![Android 9+](https://img.shields.io/badge/Android-9%2B-3ddc84?style=flat-square&logo=android&logoColor=white)](https://github.com/zxkill/afina-core#installation)
+[![ARM64](https://img.shields.io/badge/ABI-arm64--v8a-important?style=flat-square)](https://github.com/zxkill/afina-core#installation)
+[![API v1](https://img.shields.io/badge/API-v1-0ea5e9?style=flat-square)](docs/CLIENT_PROTOCOL.md)
+
+[**Download APK**](https://github.com/zxkill/afina-core/releases/latest) ·
+[Update manifest](https://github.com/zxkill/afina-core/releases/latest/download/manifest.json) ·
+[Documentation](docs/) ·
+[Minimal client](examples/minimal_client)
+
+---
+
+## What Afina can do
+
+- **Listens and speaks on the device.** GigaAM transcribes speech, Silero
+  renders replies, and VAD plus speaker verification run locally. Everyday
+  commands do not need the internet.
+- **Understands natural language.** “What time is it?”, “set a timer for 10
+  minutes”, “turn on the flashlight”, “what is on my calendar tomorrow”,
+  “find Mom’s contact” — routing, phone tools and confirmations are built in.
+- **Answers through an LLM with no key.** The default is the free
+  `kilo-auto/free` profile, which routes each request to an available model.
+  The `pollinations-free` fallback takes over automatically when the first
+  gateway is unavailable.
+- **Accepts your own provider.** Any OpenAI-compatible API: base URL, model,
+  key, budget limits and per-task profiles.
+- **Acts as a home server.** HTTPS on port `8443`, a self-signed certificate,
+  one-time pairing codes, REST and WebSocket APIs for clients.
+- **Extends with modules.** Weather, memory and Gmail are downloaded as signed
+  packages and update independently from Afina Core.
+- **Updates itself.** It checks GitHub Releases at startup and hourly,
+  downloads the APK, verifies size, SHA-256 and signature, then opens the
+  Android installer.
+- **Keeps data on your phone.** History, memory, settings and keys stay local;
+  only the request text and the context you allow are sent to the cloud.
+
+## Screenshots
+
+| Dashboard | Talking to Afina |
+|---|---|
+| ![Dashboard: time, status, battery and Afina readiness](docs/screenshots/01-dashboard.png) | ![Chat: a question and an LLM answer](docs/screenshots/02-chat.png) |
+| Time, status, battery and Afina ready for a command. | A normal question, a streamed answer and on-device speech. |
+
+| Capabilities | Module catalog |
+|---|---|
+| ![Capabilities: voice, models, modules and security](docs/screenshots/03-capabilities.png) | ![Module catalog: weather, memory and mail](docs/screenshots/05-modules.png) |
+| Voice, models, module catalog, phone functions and access. | Weather, memory and mail install separately and update from the catalog. |
+
+| Voice activation | Speech and voice |
+|---|---|
+| ![Voice activation: wake word, threshold and known voices](docs/screenshots/06-voice.png) | ![Speech and voice: local Silero, speed and synthesis check](docs/screenshots/07-speech.png) |
+| The “Afina” wake word, mic sensitivity and voice verification. | Local Silero, voice selection, speed and a synthesis check. |
+
+**Keyless language models**
+
+![Language models: the free Kilo Auto Free and Pollinations Free profiles](docs/screenshots/04-llm.png)
+
+Two built-in profiles: Kilo Auto Free as the default and Pollinations Free as
+the fallback. Both work without an account or key; your own provider is added
+next to them.
+
+**On a larger screen**
+
+![Afina dashboard in landscape orientation](docs/screenshots/08-landscape.png)
+
+The same UI on the Fold 5 inner screen in landscape.
+
+## How it works
+
+```mermaid
+flowchart LR
+    U["Phone microphone"] --> W["“Afina” wake word<br/>VAD + speaker check"]
+    W --> A["GigaAM ASR<br/>on device"]
+    A --> R["Router<br/>command / dialogue"]
+    R --> T["Phone tools<br/>time, calendar, contacts"]
+    R --> L["LLM gateway<br/>Kilo → Pollinations"]
+    L --> P["Your provider<br/>OpenAI-compatible API"]
+    T --> S["Silero TTS<br/>on device"]
+    L --> S
+    S --> U
+    R --> DB["SQLite: history,<br/>memory, settings"]
+    C["LAN clients"] <-->|"HTTPS 8443 + TLS"| API["REST / WebSocket API"]
+    API --> R
+```
+
+The core is an Android app written in Kotlin and Jetpack Compose. It runs a
+foreground service with a local HTTPS server, keeps state in SQLite and exposes
+a control panel on the phone itself. LAN clients pair by comparing the TLS
+fingerprint and entering a one-time code.
+
+## Installation
+
+1. Download `AfinaCore-<version>.apk` from
+   [GitHub Releases](https://github.com/zxkill/afina-core/releases/latest).
+2. Open it on a phone running **Android 9+** with an **ARM64** CPU. Allow
+   installs from the browser or file manager when Android asks.
+3. Launch **Afina** and create the owner: a login name and a password of at
+   least 8 characters.
+4. Allow the microphone and notifications. For voice features, keep the app
+   open on Wi-Fi during the first launch: speech models download automatically
+   (about **0.5 GB**; reserve 1 GB of free space).
+5. Say “**Afina, what time is it**” or open
+   **Capabilities → Command check** and type a question.
+
+> **Note:** this is an early public release. You can export a backup in
+> **Capabilities → Security**, but moving from a debug build signed with a
+> different key requires a clean install.
+
+## First launch
+
+- **The owner** is created once and can add family members with roles.
+- **Speech models** download automatically; progress is shown in the overview
+  and settings.
+- **The language model** is already selected: Kilo Auto Free. No key is
+  needed. If the gateway returns an error, Afina retries through Pollinations
+  Free.
+- **Voice activation** is enabled by default. After a reboot, open Afina once:
+  Android only lets a visible app start the microphone service.
+- **Your provider** is added in **Capabilities → Language models**: pick a
+  template or enter a base URL, model and key, then make it the default.
+
+## Voice
+
+- “Afina” wake word with adjustable sensitivity and threshold.
+- On-device GigaAM v4 recognition (CTC and streaming RNN-T).
+- Silero synthesis with selectable voice, speed and word pronunciation.
+- Voice enrollment for the owner and family members.
+- “Known voices only” mode rejects commands from other speakers.
+- VAD and the playback queue work without the cloud.
+
+## Language models
+
+| Profile | Model | Key | Purpose |
+|---|---|---|---|
+| `kilo-free` | `kilo-auto/free` | none | default, automatic free-model routing |
+| `pollinations-free` | `openai-fast` | none | fallback for geo or rate errors |
+| your profile | any | yours | OpenAI-compatible API |
+
+Free gateways have limits and may change their model pool. For reliable daily
+use, add your own provider and key: select it in the panel and keep the
+built-in profiles as fallbacks. Keys are stored encrypted and are never
+returned by the API.
+
+## Modules and phone functions
+
+**Built into the core:** time and date, battery, volume, flashlight, alarms and
+timers, calendar, contacts and Android settings. Calendar, contacts and
+flashlight permissions are granted in **Capabilities → Phone functions**.
+
+**From the catalog:**
+
+- **Weather** — current conditions and forecast via Open-Meteo.
+- **Memory** — personal facts, profile, projects and search with a cloud
+  context policy.
+- **Mail** — Gmail summaries and search after a separate OAuth sign-in.
+
+Module packages are signed with the catalog key. Afina verifies the archive
+SHA-256, the Ed25519 signature and the `classes.dex` SHA-256 at install time
+and on every launch. Module code runs inside the core process, so only the
+official catalog key is accepted. See [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md).
+
+## Clients and API
+
+A third-party client connects to `https://<phone-ip>:8443`:
+
+1. Compare the TLS certificate fingerprint with the **Devices** screen.
+2. Create a one-time code in the panel and call `POST /v1/devices/register`.
+3. Log in with the account PIN: `POST /v1/auth/login`.
+4. Read `GET /v1/capabilities` and send commands to `POST /v1/query`.
+
+Main endpoints: `/health`, `/v1/status`, `/v1/capabilities`, `/v1/query`,
+`/v1/voice`, `/v1/confirm`, `/v1/ws/device`, `/v1/ws/stream`. The full contract
+is in [docs/CLIENT_PROTOCOL.md](docs/CLIENT_PROTOCOL.md) and
+[docs/openapi.yaml](docs/openapi.yaml). A dependency-free working example is in
+[examples/minimal_client](examples/minimal_client).
+
+## Updates
+
+A release build checks
+`https://github.com/zxkill/afina-core/releases/latest/download/manifest.json`
+at server startup and then hourly. **Overview → Updates** offers a manual
+check. Before installing, Afina verifies the package, version, size, SHA-256
+and APK signature. The first update asks Android for permission to install
+from Afina.
+
+Manifests and APKs are published to GitHub Releases automatically on a `v*`
+tag. To ship your own build, see [docs/RELEASING.md](docs/RELEASING.md); the
+version history is in [CHANGELOG.md](CHANGELOG.md).
+
+## Security and privacy
+
+- Speech, history, memory and settings live on the phone.
+- The TLS certificate and fingerprint are created on first launch; clients
+  must compare the fingerprint before pairing.
+- One-time pairing codes, device tokens, PINs and action confirmations.
+- Replay protection on mutating requests.
+- Roles, personal and family spaces, audit log and command journal.
+- LLM keys are encrypted; the API returns only a mask.
+- Only the request text and the allowed context reach a cloud model.
+
+## Building from source
+
+You need **JDK 17**, **Android SDK Platform 35** and **Build Tools 35.0.0**.
+Point to the SDK with `ANDROID_HOME` or `source/android/local.properties`.
+
+```bash
+cd source/android
+./gradlew :app:testDebugUnitTest :app:assembleDebug
+```
+
+On Windows use `gradlew.bat`. The APK lands in
+`source/android/app/build/outputs/apk/debug/`. Release builds are signed with
+a key from environment variables; see [docs/RELEASING.md](docs/RELEASING.md).
+
+## Repository layout
+
+```text
+source/android/      Android app and local server
+docs/                API, client protocol, module catalog
+modules/             Catalog manifest and module public key
+examples/            Minimal Python client
+scripts/             Release tooling and checks
+third_party/         Native dependencies and their sources
+licenses/            Third-party license texts
+```
+
+## Documentation
+
+- [Client protocol](docs/CLIENT_PROTOCOL.md)
+- [HTTP API and OpenAPI](docs/API_SPEC.md)
+- [Module catalog](docs/INTEGRATIONS.md)
+- [Server panel](docs/SERVER_PANEL.md)
+- [Releasing and updates](docs/RELEASING.md)
+- [Version history](CHANGELOG.md)
+- [Third-party components](THIRD_PARTY_NOTICES.md)
+
+## Limitations
+
+- Android 9+ and ARM64 only; emulators and x86 are not supported.
+- The first launch needs internet access to download speech models.
+- Free LLM gateways have limits and may be unavailable on some networks.
+- The Gmail module needs OAuth and access to a Google account.
+- The UI and most documentation are currently in Russian; the Russian README
+  is [README.md](README.md).
+
+## Contributing
+
+Issues and pull requests are welcome. For a bug report, include the version
+from **Capabilities → Diagnostics**, the phone model and reproduction steps.
+Never post PINs, tokens, keys or personal data. Run
+`:app:testDebugUnitTest` before opening a PR.
+
+## License
+
+No separate license has been chosen for the core code yet. Third-party
+libraries and models keep their own licenses; see
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and the `licenses/` directory.
+If you want to use Afina in a commercial product, open an issue to discuss
+terms.

@@ -1,9 +1,9 @@
 openapi: 3.0.3
 info:
-  title: Jarvis Core API
+  title: Afina Core API
   version: "1.0"
   description: |
-    HTTPS contract for Jarvis Core clients. The same endpoints are used by the
+    HTTPS contract for Afina Core clients. The same endpoints are used by the
     Android Companion, the Windows client and the minimal example client.
 
     Authentication is a bearer token. A device token is created by pairing;

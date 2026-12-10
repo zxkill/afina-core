@@ -1,6 +1,6 @@
 # Minimal third-party client
 
-A reference client for the public Jarvis Core API. It uses only the Python
+A reference client for the public Afina Core API. It uses only the Python
 standard library and follows the same HTTPS contract as the Windows and
 Android clients:
 
@@ -11,7 +11,7 @@ Android clients:
 5. send a text command and print the result.
 
 The account PIN is asked interactively and is never stored. The device token
-is saved to `~/.jarvis_minimal_client.json` with mode `0600`; delete that file
+is saved to `~/.afina_minimal_client.json` with mode `0600`; delete that file
 to unpair.
 
 ## 1. Get the certificate fingerprint
@@ -20,7 +20,7 @@ The server shows it in **Панель → Устройства → TLS**, or pri
 trusting the server first:
 
 ```powershell
-python jarvis_minimal_client.py --url https://192.0.2.10:8443 --print-fingerprint
+python afina_minimal_client.py --url https://192.0.2.10:8443 --print-fingerprint
 ```
 
 Compare it with the server screen before trusting it.
@@ -31,7 +31,7 @@ Create a one-time 6-digit code in **Панель → Устройства → С
 сопряжения**. Then:
 
 ```powershell
-python jarvis_minimal_client.py --url https://192.0.2.10:8443 `
+python afina_minimal_client.py --url https://192.0.2.10:8443 `
   --pin "AB:CD:EF:..." --code 123456 --user admin
 ```
 
@@ -41,7 +41,7 @@ is a transport identity; it still needs the account PIN for personal data.
 ## 3. Send a command
 
 ```powershell
-python jarvis_minimal_client.py --url https://192.0.2.10:8443 `
+python afina_minimal_client.py --url https://192.0.2.10:8443 `
   --pin "AB:CD:EF:..." --user admin --command "который час"
 ```
 
@@ -52,8 +52,8 @@ Use `--no-login` to inspect the capability handshake with the saved device
 token, or to send a non-personal command without an account PIN:
 
 ```powershell
-python jarvis_minimal_client.py --url https://192.0.2.10:8443 --no-login
-python jarvis_minimal_client.py --url https://192.0.2.10:8443 --no-login --command "который час"
+python afina_minimal_client.py --url https://192.0.2.10:8443 --no-login
+python afina_minimal_client.py --url https://192.0.2.10:8443 --no-login --command "который час"
 ```
 
 A device token cannot read personal mail, memory or other user-scoped data; the

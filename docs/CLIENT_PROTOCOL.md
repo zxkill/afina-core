@@ -1,4 +1,4 @@
-﻿# Протокол клиентов Jarvis Core
+﻿# Протокол клиентов Afina Core
 
 Версия контракта: `apiVersion = "1"` (CORE-000.1.0). HTTP-описание —
 [`openapi.yaml`](openapi.yaml), состояния панели — [`SERVER_PANEL.md`](SERVER_PANEL.md).

@@ -22,14 +22,14 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "examples" / "minimal_client"))
 
-from jarvis_minimal_client import ApiError, Client, load_state  # noqa: E402
+from afina_minimal_client import ApiError, Client, load_state  # noqa: E402
 
 
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--url", required=True)
     parser.add_argument("--pin", default=None)
-    parser.add_argument("--state", default=str(Path.home() / ".jarvis_minimal_client.json"))
+    parser.add_argument("--state", default=str(Path.home() / ".afina_minimal_client.json"))
     parser.add_argument("--command", default="который час")
     parser.add_argument("--timeout", type=int, default=60)
     args = parser.parse_args()

@@ -1,20 +1,20 @@
 ﻿#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Minimal third-party client for the Jarvis Core public API.
+"""Minimal third-party client for the Afina Core public API.
 
 The script intentionally uses only the Python standard library: it is a
 reference for the same HTTPS contract used by the Windows and Android clients.
 
 Examples:
   # 1. Show the certificate fingerprint of a fresh installation
-  python jarvis_minimal_client.py --url https://192.0.2.10:8443 --print-fingerprint
+  python afina_minimal_client.py --url https://192.0.2.10:8443 --print-fingerprint
 
   # 2. Pair with the one-time code shown in the server panel
-  python jarvis_minimal_client.py --url https://192.0.2.10:8443 \
+  python afina_minimal_client.py --url https://192.0.2.10:8443 \
       --pin "AB:CD:..." --code 123456 --user admin
 
   # 3. Send a text command with the saved device token
-  python jarvis_minimal_client.py --url https://192.0.2.10:8443 \
+  python afina_minimal_client.py --url https://192.0.2.10:8443 \
       --pin "AB:CD:..." --user admin --command "который час"
 
 Account PIN is asked interactively and is never stored. The device token is
@@ -38,7 +38,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 STATE_VERSION = 1
-DEFAULT_STATE = Path.home() / ".jarvis_minimal_client.json"
+DEFAULT_STATE = Path.home() / ".afina_minimal_client.json"
 DEFAULT_COMMAND = "который час"
 
 
@@ -138,7 +138,7 @@ class Client:
         replay_request_id: str | None = None,
     ) -> dict:
         conn = self._connect()
-        headers = {"Accept": "application/json", "User-Agent": "JarvisMinimalClient/1.0"}
+        headers = {"Accept": "application/json", "User-Agent": "AfinaMinimalClient/1.0"}
         data = None
         if body is not None:
             data = json.dumps(body, ensure_ascii=False).encode("utf-8")
@@ -223,7 +223,7 @@ def capture_fingerprint(url: str, timeout: int = 15) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Minimal Jarvis Core client")
+    parser = argparse.ArgumentParser(description="Minimal Afina Core client")
     parser.add_argument("--url", required=True, help="server HTTPS URL")
     parser.add_argument("--pin", help="SHA-256 certificate fingerprint (colon-separated or plain hex)")
     parser.add_argument("--ca", help="PEM file for public CA verification instead of pinning")
