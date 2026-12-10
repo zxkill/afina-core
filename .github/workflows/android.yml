@@ -41,17 +41,31 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Check whether this version is already published
+        id: existing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          draft="$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --json isDraft --jq .isDraft 2>/dev/null || true)"
+          if [ "$draft" = false ]; then
+            echo 'published=true' >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        if: steps.existing.outputs.published != 'true'
         with:
           persist-credentials: false
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        if: steps.existing.outputs.published != 'true'
         with:
           distribution: temurin
           java-version: '17'
           cache: gradle
       - name: Check Android SDK
+        if: steps.existing.outputs.published != 'true'
         run: test -r "$ANDROID_HOME/platforms/android-35/android.jar" && test -x "$ANDROID_HOME/build-tools/35.0.0/apksigner"
       - name: Build signed release
+        if: steps.existing.outputs.published != 'true'
         working-directory: source/android
         env:
           AFINA_KEYSTORE_B64: ${{ secrets.AFINA_KEYSTORE_B64 }}
@@ -69,12 +83,14 @@ jobs:
           unset AFINA_KEYSTORE_B64
           ./gradlew --no-daemon :app:assembleRelease "-PafinaReleaseRepository=$GITHUB_REPOSITORY"
       - name: Prepare release assets
+        if: steps.existing.outputs.published != 'true'
         run: |
           python scripts/make_release.py \
             --apk source/android/app/build/outputs/apk/release/app-release.apk \
             --build-tools "$ANDROID_HOME/build-tools/35.0.0" \
             --repository "$GITHUB_REPOSITORY" --tag "$GITHUB_REF_NAME" --output dist
       - name: Publish APK and manifest
+        if: steps.existing.outputs.published != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
