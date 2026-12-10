@@ -243,6 +243,8 @@ licenses/            Тексты лицензий сторонних компо
 - [Панель сервера](docs/SERVER_PANEL.md)
 - [Выпуск и обновления](docs/RELEASING.md)
 - [История версий](CHANGELOG.md)
+- [Участие в проекте](CONTRIBUTING.md)
+- [Безопасность](SECURITY.md)
 - [Сторонние компоненты](THIRD_PARTY_NOTICES.md)
 
 ## Ограничения
@@ -259,7 +261,8 @@ licenses/            Тексты лицензий сторонних компо
 Issues и pull requests приветствуются. Для ошибки приложите версию из
 **Возможности → Диагностика**, модель телефона и шаги воспроизведения. Не
 публикуйте PIN, токены, ключи и личные данные. Перед PR запустите
-`:app:testDebugUnitTest`.
+`:app:testDebugUnitTest`. Правила — [CONTRIBUTING.md](CONTRIBUTING.md), вопросы
+безопасности — [SECURITY.md](SECURITY.md).
 
 ## Лицензия
 

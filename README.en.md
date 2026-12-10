@@ -247,6 +247,8 @@ licenses/            Third-party license texts
 - [Server panel](docs/SERVER_PANEL.md)
 - [Releasing and updates](docs/RELEASING.md)
 - [Version history](CHANGELOG.md)
+- [Contributing](CONTRIBUTING.md)
+- [Security](SECURITY.md)
 - [Third-party components](THIRD_PARTY_NOTICES.md)
 
 ## Limitations
@@ -263,7 +265,9 @@ licenses/            Third-party license texts
 Issues and pull requests are welcome. For a bug report, include the version
 from **Capabilities → Diagnostics**, the phone model and reproduction steps.
 Never post PINs, tokens, keys or personal data. Run
-`:app:testDebugUnitTest` before opening a PR.
+`:app:testDebugUnitTest` before opening a PR. Read
+[CONTRIBUTING.md](CONTRIBUTING.md); security reports go through
+[SECURITY.md](SECURITY.md).
 
 ## License
 
