@@ -14,6 +14,7 @@ class ContextBuilder(
     private val repo: MemoryRepository,
     private val retrieval: MemoryRetrieval,
     private val memory: MemoryService,
+    private val memoryEnabled: (String) -> Boolean = { true },
 ) {
     suspend fun build(
         request: CoreRequest,
@@ -76,91 +77,93 @@ class ContextBuilder(
             excluded += "dialogue_optout"
         }
 
-        // Relevant memories; retrieval already filters owner/space.
-        val memories = retrieval.search(userId, request.content, "personal", 8, includeFamily = true, now = now)
-        for (r in memories) {
-            val m = r.item
-            if (!m.contextAllowed) { excluded += "context_disabled:${m.id}"; continue }
-            if (purpose == "cloud" && (!m.cloudAllowed || !cloudAllowed(m.space, m.sensitivity, m.id))) {
-                excluded += "cloud_disabled:${m.id}"
-                continue
+        if (memoryEnabled(userId)) {
+            // Relevant memories; retrieval already filters owner/space.
+            val memories = retrieval.search(userId, request.content, "personal", 8, includeFamily = true, now = now)
+            for (r in memories) {
+                val m = r.item
+                if (!m.contextAllowed) { excluded += "context_disabled:${m.id}"; continue }
+                if (purpose == "cloud" && (!m.cloudAllowed || !cloudAllowed(m.space, m.sensitivity, m.id))) {
+                    excluded += "cloud_disabled:${m.id}"
+                    continue
+                }
+                if (m.space == "personal" && m.ownerUserId != userId) { excluded += "owner_mismatch:${m.id}"; continue }
+                if (m.sensitivity == MemorySensitivity.SECRET) { excluded += "secret:${m.id}"; continue }
+                if (purpose == "cloud" && !MemoryPrivacyFilter.safeForCloud(m.content)) {
+                    excluded += "memory_sensitive:${m.id}"
+                    continue
+                }
+                val key = "mem:${m.id}"
+                if (seen.add(key)) {
+                    items += ContextItem(m.id, m.content.take(400),
+                        "memory:${m.recordKey}:${m.sourceId ?: "unknown"}", m.updatedAt, m.confidence, r.reason)
+                }
             }
-            if (m.space == "personal" && m.ownerUserId != userId) { excluded += "owner_mismatch:${m.id}"; continue }
-            if (m.sensitivity == MemorySensitivity.SECRET) { excluded += "secret:${m.id}"; continue }
-            if (purpose == "cloud" && !MemoryPrivacyFilter.safeForCloud(m.content)) {
-                excluded += "memory_sensitive:${m.id}"
-                continue
-            }
-            val key = "mem:${m.id}"
-            if (seen.add(key)) {
-                items += ContextItem(m.id, m.content.take(400),
-                    "memory:${m.recordKey}:${m.sourceId ?: "unknown"}", m.updatedAt, m.confidence, r.reason)
-            }
-        }
 
-        // Profile attributes must still be allowed through their source record.
-        for (a in repo.listAttributes(userId).take(12)) {
-            if (purpose == "cloud") {
-                if (!profileCloud || a.confidence < 0.55f) { excluded += "profile_cloud_disabled:${a.id}"; continue }
-                val source = a.sourceRecordId?.let { repo.getItem(it) }
-                if (source == null) { excluded += "profile_source_missing:${a.id}"; continue }
-                if (!source.contextAllowed || !source.cloudAllowed || source.sensitivity != MemorySensitivity.NORMAL) {
-                    excluded += "profile_source_policy:${a.id}"
-                    continue
+            // Profile attributes must still be allowed through their source record.
+            for (a in repo.listAttributes(userId).take(12)) {
+                if (purpose == "cloud") {
+                    if (!profileCloud || a.confidence < 0.55f) { excluded += "profile_cloud_disabled:${a.id}"; continue }
+                    val source = a.sourceRecordId?.let { repo.getItem(it) }
+                    if (source == null) { excluded += "profile_source_missing:${a.id}"; continue }
+                    if (!source.contextAllowed || !source.cloudAllowed || source.sensitivity != MemorySensitivity.NORMAL) {
+                        excluded += "profile_source_policy:${a.id}"
+                        continue
+                    }
+                    if (!MemoryPrivacyFilter.safeForCloud("${a.key}: ${a.value}")) {
+                        excluded += "profile_sensitive:${a.id}"
+                        continue
+                    }
+                    val sp = repo.getPolicy(userId, source.space, source.sensitivity.name)
+                    if (!sp.first || !sp.second) { excluded += "profile_policy:${a.id}"; continue }
                 }
-                if (!MemoryPrivacyFilter.safeForCloud("${a.key}: ${a.value}")) {
-                    excluded += "profile_sensitive:${a.id}"
-                    continue
+                val key = "profile:${a.key}:${a.value}"
+                if (seen.add(key)) {
+                    items += ContextItem(a.id, "${a.key}: ${a.value}".take(300),
+                        "profile:${a.sourceRecordId ?: "unknown"}", now, a.confidence, "profile")
                 }
-                val sp = repo.getPolicy(userId, source.space, source.sensitivity.name)
-                if (!sp.first || !sp.second) { excluded += "profile_policy:${a.id}"; continue }
             }
-            val key = "profile:${a.key}:${a.value}"
-            if (seen.add(key)) {
-                items += ContextItem(a.id, "${a.key}: ${a.value}".take(300),
-                    "profile:${a.sourceRecordId ?: "unknown"}", now, a.confidence, "profile")
-            }
-        }
 
-        // Active projects have their own cloud policy and source-memory restriction.
-        for (p in repo.listProjects(userId).filter { it.status == "active" }.take(4)) {
-            if (purpose == "cloud") {
-                if (!projectCloud) { excluded += "project_cloud_disabled:${p.id}"; continue }
-                val sourceId = repo.projectSourceRecord(p.id)
-                if (sourceId == null) { excluded += "project_source_missing:${p.id}"; continue }
-                val source = repo.getItem(sourceId)
-                if (source == null || !source.contextAllowed || !source.cloudAllowed ||
-                    source.sensitivity != MemorySensitivity.NORMAL) {
-                    excluded += "project_source_policy:${p.id}"
-                    continue
+            // Active projects have their own cloud policy and source-memory restriction.
+            for (p in repo.listProjects(userId).filter { it.status == "active" }.take(4)) {
+                if (purpose == "cloud") {
+                    if (!projectCloud) { excluded += "project_cloud_disabled:${p.id}"; continue }
+                    val sourceId = repo.projectSourceRecord(p.id)
+                    if (sourceId == null) { excluded += "project_source_missing:${p.id}"; continue }
+                    val source = repo.getItem(sourceId)
+                    if (source == null || !source.contextAllowed || !source.cloudAllowed ||
+                        source.sensitivity != MemorySensitivity.NORMAL) {
+                        excluded += "project_source_policy:${p.id}"
+                        continue
+                    }
+                    val sp = repo.getPolicy(userId, source.space, source.sensitivity.name)
+                    if (!sp.first || !sp.second) { excluded += "project_policy:${p.id}"; continue }
+                    if (!MemoryPrivacyFilter.safeForCloud("${p.name} ${p.goal} ${p.description}")) {
+                        excluded += "project_sensitive:${p.id}"
+                        continue
+                    }
                 }
-                val sp = repo.getPolicy(userId, source.space, source.sensitivity.name)
-                if (!sp.first || !sp.second) { excluded += "project_policy:${p.id}"; continue }
-                if (!MemoryPrivacyFilter.safeForCloud("${p.name} ${p.goal} ${p.description}")) {
-                    excluded += "project_sensitive:${p.id}"
-                    continue
+                val key = "project:${p.id}"
+                if (seen.add(key)) {
+                    items += ContextItem(p.id, "Проект «${p.name}»: ${p.goal} ${p.description}".take(400),
+                        "project", p.updatedAt, 0.8f, "active_project")
                 }
             }
-            val key = "project:${p.id}"
-            if (seen.add(key)) {
-                items += ContextItem(p.id, "Проект «${p.name}»: ${p.goal} ${p.description}".take(400),
-                    "project", p.updatedAt, 0.8f, "active_project")
-            }
-        }
 
-        // Summaries are derived from conversation text and require dialogue policy.
-        for (s in repo.listSummariesDetailed(userId, 2)) {
-            val convId = s.first
-            if (purpose == "cloud" && (!dialogueCloud || store.getSetting("memory_optout:$convId") == "1")) {
-                excluded += "summary_cloud_disabled:$convId"
-                continue
+            // Summaries are derived from conversation text and require dialogue policy.
+            for (s in repo.listSummariesDetailed(userId, 2)) {
+                val convId = s.first
+                if (purpose == "cloud" && (!dialogueCloud || store.getSetting("memory_optout:$convId") == "1")) {
+                    excluded += "summary_cloud_disabled:$convId"
+                    continue
+                }
+                if (purpose == "cloud" && !MemoryPrivacyFilter.safeForCloud(s.third)) {
+                    excluded += "summary_sensitive:$convId"
+                    continue
+                }
+                val key = "summary:${s.second}"
+                if (seen.add(key)) items += ContextItem(s.second, s.third.take(500), "summary", now, 0.75f, "conversation_summary")
             }
-            if (purpose == "cloud" && !MemoryPrivacyFilter.safeForCloud(s.third)) {
-                excluded += "summary_sensitive:$convId"
-                continue
-            }
-            val key = "summary:${s.second}"
-            if (seen.add(key)) items += ContextItem(s.second, s.third.take(500), "summary", now, 0.75f, "conversation_summary")
         }
 
         if (items.isEmpty()) return ContextBundle("", emptyList(), excluded)

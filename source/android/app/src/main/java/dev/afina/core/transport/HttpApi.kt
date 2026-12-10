@@ -98,6 +98,19 @@ fun Application.apiModule(runtime: AssistantRuntime) {
         }
 
         route("/v1") {
+            intercept(ApplicationCallPipeline.Plugins) {
+                val path = call.request.path().trimEnd('/')
+                val memoryPath = path == "/v1/memory" || path.startsWith("/v1/memory/") ||
+                    path in setOf("/v1/profile", "/v1/projects", "/v1/admin/memory/reindex")
+                val coreDataPath = path in setOf("/v1/memory/history", "/v1/memory/export", "/v1/memory/import")
+                if (memoryPath && !coreDataPath) {
+                    val principal = call.requirePrincipal(runtime) ?: return@intercept finish()
+                    if (principal.userId == null || !runtime.toolRuntime.isModuleEnabled(principal.userId, "memory")) {
+                        throw ApiException(HttpStatusCode.Conflict, "module_required",
+                            "Установите и включите модуль «Память» в каталоге.")
+                    }
+                }
+            }
             post("/devices/register") {
                 if (!runtime.registrationLimiter.allow("register")) throw ApiException(HttpStatusCode.TooManyRequests, "rate_limit", "too many attempts")
                 val body = call.receiveLimitedJson<RegisterDeviceRequest>(64 * 1024)
@@ -1214,18 +1227,28 @@ fun Application.apiModule(runtime: AssistantRuntime) {
 
             get("/integrations/catalog") {
                 val p = call.requirePrincipal(runtime) ?: return@get
-                if (p.userId == null) throw ApiException(HttpStatusCode.Forbidden, "user_required", "user token required")
-                call.respond(runtime.registry.catalog())
+                val userId = p.userId ?: throw ApiException(HttpStatusCode.Forbidden, "user_required", "user token required")
+                call.respond(runtime.registry.catalog(userId))
+            }
+
+            post("/integrations/catalog/{id}/install") {
+                val p = call.requirePrincipal(runtime) ?: return@post
+                val userId = p.userId ?: throw ApiException(HttpStatusCode.Forbidden, "user_required", "user token required")
+                call.requireReplay(runtime, p)
+                val result = runtime.registry.installFromCatalog(userId, call.parameters["id"].orEmpty())
+                if (!result.installed) throw ApiException(HttpStatusCode.BadRequest, "install_failed", result.message)
+                runtime.refreshToolAdapters()
+                call.respond(result)
             }
 
             post("/integrations/registry") {
                 val p = call.requirePrincipal(runtime) ?: return@post
-                if (p.userId == null) throw ApiException(HttpStatusCode.Forbidden, "user_required", "user token required")
+                val userId = p.userId ?: throw ApiException(HttpStatusCode.Forbidden, "user_required", "user token required")
                 val body = call.receiveLimitedJson<RegistryRequest>(8 * 1024)
                 if (!runtime.registry.addRegistry(body.url)) {
                     throw ApiException(HttpStatusCode.BadRequest, "bad_registry_url", "нужен публичный https-реестр")
                 }
-                call.respond(runtime.registry.catalog(force = true))
+                call.respond(runtime.registry.catalog(userId, force = true))
             }
 
             post("/integrations/install") {
@@ -1315,12 +1338,16 @@ fun Application.apiModule(runtime: AssistantRuntime) {
                     throw ApiException(HttpStatusCode.BadRequest, "device_cannot_remove", "device module is built into the client")
                 }
                 val userId = p.userId!!
+                if (!runtime.toolRuntime.isInstalledFor(userId, id)) {
+                    throw ApiException(HttpStatusCode.NotFound, "module_not_found", "module is not installed")
+                }
                 runtime.store.deleteIntegrationSecrets(userId, id)
                 runtime.store.deleteUserIntegration(userId, id)
-                val remaining = runtime.store.countUsersForModule(id)
-                if (remaining == 0) runtime.moduleInstaller.remove(id)
+                if (module.manifest.type == "host") runtime.store.setSetting("catalog_installed:$userId:$id", "0")
+                val removedPackage = runtime.store.listUsers().none { runtime.toolRuntime.isInstalledFor(it.userId, id) }
+                if (removedPackage) runtime.moduleInstaller.remove(id)
                 runtime.refreshToolAdapters()
-                call.respond(toJson(mapOf("removed" to true, "packageRemoved" to (remaining == 0))))
+                call.respond(toJson(mapOf("removed" to true, "packageRemoved" to removedPackage)))
             }
 
             get("/integrations/{id}/oauth/start") {
@@ -1331,11 +1358,12 @@ fun Application.apiModule(runtime: AssistantRuntime) {
                     ?: throw ApiException(HttpStatusCode.BadRequest, "id_required", "module id required")
                 val module = runtime.toolRuntime.module(id)
                     ?: throw ApiException(HttpStatusCode.NotFound, "module_not_found", "module is not installed")
+                if (!runtime.toolRuntime.isModuleEnabled(userId, id)) {
+                    throw ApiException(HttpStatusCode.Conflict, "module_required", "Установите и включите модуль.")
+                }
                 val base = runtime.store.getSetting("public_base_url")
                     ?.takeIf { it.isNotBlank() }
-                    ?: throw ApiException(HttpStatusCode.BadRequest, "oauth_callback_not_configured",
-                        "Для подключения OAuth задайте публичный HTTPS-адрес своего сервера.")
-                val result = runtime.oauth.start(userId, module.manifest, base.trimEnd('/'))
+                val result = runtime.oauth.start(userId, module.manifest, base.orEmpty().trimEnd('/'))
                 val error = result["error"]?.jsonPrimitive?.contentOrNull
                 if (!error.isNullOrBlank()) {
                     throw ApiException(HttpStatusCode.BadRequest, error,

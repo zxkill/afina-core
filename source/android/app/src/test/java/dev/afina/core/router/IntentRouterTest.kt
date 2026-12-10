@@ -7,6 +7,17 @@ import org.junit.Test
 import java.io.File
 
 class IntentRouterTest {
+    @Test
+    fun routesBuiltInAndroidCommandsWithoutCompanion() {
+        val router = IntentRouter()
+        val timer = router.route("таймер на минуту")
+        assertEquals("android-device", timer.skillId)
+        assertEquals("timer.set", timer.intent)
+        assertEquals("60", timer.params["seconds"])
+        assertEquals("contacts.find", router.route("найди контакт Алексей").intent)
+        assertEquals("settings.open", router.route("открой настройки Wi-Fi").intent)
+        assertEquals("battery.get", router.route("сколько осталось заряда").intent)
+    }
     private val router = IntentRouter()
 
     @Test fun timeAndDate() {

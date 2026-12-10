@@ -1,0 +1,62 @@
+{
+  "schema": 1,
+  "name": "Каталог Афины",
+  "updatedAt": "2026-12-10",
+  "modules": [
+    {
+      "id": "weather",
+      "name": "Погода",
+      "version": "0.1.1",
+      "author": "Afina Core",
+      "description": "Текущая погода и прогноз через Open-Meteo по указанному городу.",
+      "category": "weather",
+      "permissions": [
+        "public"
+      ],
+      "official": true,
+      "minServerVersion": "0.1.0",
+      "repositoryUrl": "https://github.com/zxkill/afina-module-weather",
+      "manifestUrl": "https://raw.githubusercontent.com/zxkill/afina-module-weather/v0.1.1/manifest.json",
+      "sha256": "f3d551bef99dd563537542b40e3ae67b986cbd357683f96b1d3cd0d7eb68e98e",
+      "signature": "s6ufjIlryMV8LzjxxeHXGDy1yTYPdWMlT3oSuw5QKUm7DwsAFiwnjI0M/hAigGzfsaEpr0HV2oiIP94xtrwoBQ=="
+    },
+    {
+      "id": "memory",
+      "name": "Память",
+      "version": "0.1.1",
+      "author": "Afina Core",
+      "description": "Личные факты, профиль, проекты и поиск на телефоне.",
+      "category": "memory",
+      "permissions": [
+        "memory.personal.read",
+        "memory.personal.write",
+        "memory.personal.delete"
+      ],
+      "official": true,
+      "minServerVersion": "0.1.0",
+      "repositoryUrl": "https://github.com/zxkill/afina-module-memory",
+      "manifestUrl": "https://raw.githubusercontent.com/zxkill/afina-module-memory/v0.1.1/manifest.json",
+      "sha256": "4d6ad50b69dca972b9101accaeab67f69ae01352c9b53053aac3ab9c71315b2a",
+      "signature": "jVrH+BEP6go+1Id7BncgV/P36083mNV1Ziulbsv3KJm2YAm0HqmoD9jcmceg7Rw94eEUhFAsKfkYOqvaXd5IDw=="
+    },
+    {
+      "id": "dev.afina.email",
+      "name": "Почта",
+      "version": "0.1.1",
+      "author": "Afina Core",
+      "description": "Сводка и поиск Gmail с отдельным подключением OAuth.",
+      "category": "email",
+      "permissions": [
+        "email.read",
+        "email.delete",
+        "network"
+      ],
+      "official": true,
+      "minServerVersion": "0.1.0",
+      "repositoryUrl": "https://github.com/zxkill/afina-module-email",
+      "manifestUrl": "https://raw.githubusercontent.com/zxkill/afina-module-email/v0.1.1/manifest.json",
+      "sha256": "16ec44fd09a5dcbb648f182d4ff4e8ebc6b5d3a2a394650e7c0d8b93da6d4ec5",
+      "signature": "38rux/YRnAyM9V2s7/vFKGpGqyukvREP/bvAnG0iyInolajK5rGg6GjKFpZYPoY7wP1nRNrDR/OJTFYYciNZDw=="
+    }
+  ]
+}

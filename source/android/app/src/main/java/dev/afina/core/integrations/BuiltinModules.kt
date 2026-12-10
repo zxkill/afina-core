@@ -137,31 +137,10 @@ class TimeModule(private val now: () -> ZonedDateTime = { ZonedDateTime.now() })
 }
 
 /** Weather via the existing Open-Meteo provider, exposed as a module tool. */
-class WeatherModule(private val weather: WeatherSkill) : BuiltinModule {
-
-    override val manifest = ModuleManifest(
-        id = "weather",
-        name = "Погода",
-        version = "1.0.0",
-        author = "Jarvis Core",
-        description = "Текущая погода и прогноз на день через Open-Meteo.",
-        type = "builtin",
-        category = "weather",
-        permissions = listOf("public"),
-        official = true,
-        intents = mapOf("weather.now" to "weather_now"),
-        tools = listOf(
-            ToolManifest(
-                name = "weather_now",
-                description = "Текущая погода в городе: температура, ветер, осадки.",
-                args = objectSchema(
-                    mapOf("city" to stringProperty("Город; по умолчанию Магнитогорск")),
-                ),
-                timeoutMs = 9000,
-            ),
-        ),
-        health = HealthSpec(path = "/health", timeoutMs = 3000),
-    )
+class WeatherModule(
+    private val weather: WeatherSkill,
+    override val manifest: ModuleManifest,
+) : BuiltinModule {
 
     override suspend fun execute(context: ToolCallContext, tool: ToolManifest): ToolCallResult {
         if (tool.name != "weather_now") {
@@ -214,100 +193,8 @@ class MemoryModule(
     private val manager: MemoryManager,
     private val retrieval: MemoryRetrieval,
     private val permissionManager: PermissionManager,
+    override val manifest: ModuleManifest,
 ) : BuiltinModule {
-
-    override val manifest = ModuleManifest(
-        id = "memory",
-        name = "Память",
-        version = "1.0.0",
-        author = "Jarvis Core",
-        description = "Личные факты, профиль, проекты, поиск и удаление с подтверждением.",
-        type = "builtin",
-        category = "memory",
-        permissions = listOf("memory.personal.read", "memory.personal.write", "memory.personal.delete"),
-        official = true,
-        intents = mapOf(
-            "memory.remember" to "memory_remember",
-            "memory.forget" to "memory_forget",
-            "memory.profile" to "memory_profile",
-            "memory.project" to "memory_project",
-            "memory.why" to "memory_why",
-            "memory.optout" to "memory_optout",
-            "memory.correct" to "memory_correct",
-        ),
-        tools = listOf(
-            ToolManifest(
-                name = "memory_search",
-                description = "Поиск только в личной памяти текущего пользователя. Возвращает фрагменты с источником.",
-                args = objectSchema(
-                    mapOf(
-                        "query" to stringProperty("Поисковый запрос"),
-                        "limit" to buildJsonObject {
-                            put("type", "integer")
-                            put("minimum", 1)
-                            put("maximum", 10)
-                        },
-                    ),
-                    required = listOf("query"),
-                ),
-                timeoutMs = 5000,
-            ),
-            ToolManifest(
-                name = "memory_write",
-                description = "Предложить факт в память на проверку. Не пишет запись напрямую.",
-                args = objectSchema(
-                    mapOf(
-                        "content" to stringProperty("Факт о текущем пользователе"),
-                        "type" to stringProperty("Тип факта", listOf("fact", "preference", "project", "goal")),
-                    ),
-                    required = listOf("content"),
-                ),
-                timeoutMs = 5000,
-                permissions = listOf("memory.personal.write"),
-            ),
-            ToolManifest(
-                name = "memory_remember",
-                description = "Сохранить факт в личную память пользователя.",
-                args = objectSchema(mapOf("content" to stringProperty("Что запомнить")), listOf("content")),
-                confirmation = "sensitive",
-                timeoutMs = 5000,
-            ),
-            ToolManifest(
-                name = "memory_forget",
-                description = "Удалить подходящую запись из личной памяти.",
-                args = objectSchema(mapOf("content" to stringProperty("Что забыть")), listOf("content")),
-                confirmation = "sensitive",
-                timeoutMs = 5000,
-                permissions = listOf("memory.personal.delete"),
-            ),
-            ToolManifest(
-                name = "memory_profile",
-                description = "Что ассистент знает о текущем пользователе.",
-                timeoutMs = 3000,
-            ),
-            ToolManifest(
-                name = "memory_project",
-                description = "Активные проекты пользователя из памяти.",
-                timeoutMs = 3000,
-            ),
-            ToolManifest(
-                name = "memory_why",
-                description = "Откуда взята информация: ближайшие записи и источники.",
-                args = objectSchema(mapOf("query" to stringProperty("Вопрос или утверждение"))),
-                timeoutMs = 4000,
-            ),
-            ToolManifest(
-                name = "memory_optout",
-                description = "Не использовать текущий разговор для долговременной памяти.",
-                timeoutMs = 2000,
-            ),
-            ToolManifest(
-                name = "memory_correct",
-                description = "Подсказка, как исправить запись в памяти.",
-                timeoutMs = 2000,
-            ),
-        ),
-    )
 
     override suspend fun authorize(context: ToolCallContext, tool: ToolManifest): PermissionDecision? {
         val userId = context.userId ?: return PermissionDecision(false, false, "user_required")

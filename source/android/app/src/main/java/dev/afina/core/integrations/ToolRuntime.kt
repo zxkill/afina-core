@@ -108,13 +108,13 @@ class ToolRuntime(
     private val permissions: PermissionManager,
     private val clock: () -> Long = { System.currentTimeMillis() },
 ) {
-    private val modules = linkedMapOf<String, RegisteredModule>()
+    @Volatile private var modules: Map<String, RegisteredModule> = emptyMap()
     private val windows = ConcurrentHashMap<String, ArrayDeque<Long>>()
 
     @Synchronized
-    fun register(module: BuiltinModule) {
+    fun register(module: BuiltinModule, replace: Boolean = false) {
         val manifest = ModuleManifests.requireValid(module.manifest)
-        require(!modules.containsKey(manifest.id)) { "module already registered: ${manifest.id}" }
+        require(replace || !modules.containsKey(manifest.id)) { "module already registered: ${manifest.id}" }
         val descriptors = manifest.tools.map { tool ->
             val scopes = tool.permissions
             val risk = when {
@@ -133,7 +133,7 @@ class ToolRuntime(
                 },
             )
         }
-        modules[manifest.id] = RegisteredModule(manifest, module, descriptors)
+        modules = modules + (manifest.id to RegisteredModule(manifest, module, descriptors))
     }
 
     fun module(id: String): RegisteredModule? = modules[id]
@@ -142,7 +142,7 @@ class ToolRuntime(
 
     @Synchronized
     fun unregister(moduleId: String) {
-        modules.remove(moduleId)
+        modules = modules - moduleId
     }
 
     fun descriptor(toolId: String): ToolDescriptor? =
@@ -157,8 +157,8 @@ class ToolRuntime(
             if (d.permissions.any { it.startsWith("email.") || it.startsWith("calendar.") } && userId == null) return@filter false
             if (d.permissions.any { it.startsWith("device.") } && deviceId.isBlank()) return@filter false
             if (d.manifest.type == "device") {
-                val caps = store.deviceRuntime(deviceId)?.capabilitiesJson
-                if (caps.isNullOrBlank() || !caps.contains("\"${d.tool.name}\"")) return@filter false
+                val module = module(d.moduleId)?.builtin as? DeviceModule
+                if (module?.supportsDevice(deviceId, d.tool.name) != true) return@filter false
             }
             val decision = permissions.check(
                 principal, null, Operation.EXECUTE,
@@ -169,11 +169,23 @@ class ToolRuntime(
     }
 
     fun isModuleEnabled(userId: String?, moduleId: String): Boolean {
-        if (userId == null) return true
-        return store.getUserIntegration(userId, moduleId)?.enabled
-            ?: modules[moduleId]?.manifest?.defaultEnabled
-            ?: true
+        val manifest = module(moduleId)?.manifest ?: return false
+        val effectiveUser = userId ?: when (manifest.type) {
+            "builtin", "device" -> return manifest.defaultEnabled
+            "host" -> if (manifest.permissions.all { it == "public" }) store.firstAdmin()?.userId else null
+            else -> null
+        } ?: return false
+        if (!isInstalledFor(effectiveUser, moduleId)) return false
+        return store.getUserIntegration(effectiveUser, moduleId)?.enabled ?: manifest.defaultEnabled
     }
+
+    fun isInstalledFor(userId: String, moduleId: String): Boolean =
+        when (module(moduleId)?.manifest?.type) {
+            "builtin", "device" -> true
+            "host" -> store.getSetting("catalog_installed:$userId:$moduleId") == "1"
+            "http" -> store.getUserIntegration(userId, moduleId) != null
+            else -> false
+        }
 
     fun isToolAllowed(userId: String?, toolId: String): Boolean {
         if (userId == null) return true

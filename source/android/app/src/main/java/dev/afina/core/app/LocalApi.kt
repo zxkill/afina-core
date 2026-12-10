@@ -180,6 +180,14 @@ class LocalApi(private val runtime: AssistantRuntime) {
         postJson("/v1/integrations/$id/health", emptyMap<String, String>(), adminToken(), replay = true)
     }
 
+    suspend fun moduleCatalog(): CatalogResponse = withContext(Dispatchers.IO) {
+        getJson("/v1/integrations/catalog", adminToken())
+    }
+
+    suspend fun installCatalogModule(id: String): InstallResponse = withContext(Dispatchers.IO) {
+        postJson("/v1/integrations/catalog/$id/install", emptyMap<String, String>(), adminToken(), replay = true)
+    }
+
     suspend fun setIntegrationEnabled(id: String, enabled: Boolean): IntegrationDto = withContext(Dispatchers.IO) {
         patchJson("/v1/integrations/$id", IntegrationPatchRequest(enabled = enabled), adminToken(), replay = true)
     }

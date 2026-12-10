@@ -27,13 +27,14 @@ tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(verifySherpa)
 android {
     namespace = "dev.afina.core"
     compileSdk = 35
+    sourceSets.getByName("main").assets.srcDir(rootProject.file("../../modules"))
 
     defaultConfig {
         applicationId = "dev.afina.core"
         minSdk = 28
         targetSdk = 35
-        versionCode = 40
-        versionName = "3.8.0"
+        versionCode = 41
+        versionName = "0.1.0"
         buildConfigField("String", "RELEASE_REPOSITORY", "\"$releaseRepository\"")
         ndk {
             abiFilters += listOf("arm64-v8a")

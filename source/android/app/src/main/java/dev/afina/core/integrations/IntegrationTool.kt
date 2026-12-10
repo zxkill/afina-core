@@ -22,6 +22,8 @@ class IntegrationToolAdapter(
     private val descriptor: ToolDescriptor,
     private val registryId: String = descriptor.tool.name,
 ) : Tool {
+    fun visibleTo(request: dev.afina.core.model.CoreRequest): Boolean =
+        runtime.available(request.principal, request.principal.userId, request.deviceId).any { it.id == descriptor.id }
 
     override val metadata = ToolMetadata(
         id = registryId,

@@ -8,6 +8,7 @@ class SkillValidationException(message: String) : RuntimeException(message)
 
 class SkillRegistry {
     private val skills = linkedMapOf<String, Skill>()
+    @Volatile private var moduleSkills: Map<String, Skill> = emptyMap()
 
     fun register(skill: Skill): SkillRegistry {
         require(skills.putIfAbsent(skill.metadata.id, skill) == null) {
@@ -16,7 +17,11 @@ class SkillRegistry {
         return this
     }
 
-    fun get(id: String): Skill? = skills[id]
-    fun list(): List<SkillMetadata> = skills.values.map { it.metadata }
-    fun ids(): Set<String> = skills.keys.toSet()
+    fun replaceModuleSkills(updated: List<Skill>) {
+        moduleSkills = updated.associateBy { it.metadata.id }
+    }
+
+    fun get(id: String): Skill? = skills[id] ?: moduleSkills[id]
+    fun list(): List<SkillMetadata> = (skills + moduleSkills).values.map { it.metadata }
+    fun ids(): Set<String> = skills.keys + moduleSkills.keys
 }

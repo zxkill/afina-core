@@ -23,19 +23,22 @@ class ModuleInstaller(
     private val store: CoreStore,
     private val runtime: ToolRuntime,
     private val filesDir: File,
+    private val officialKey: String,
+    private val hostAdapter: (ModuleManifest) -> BuiltinModule?,
     private val serverVersion: () -> String,
 ) {
     private val root = File(filesDir, "integrations")
 
     fun loadInstalled() {
         for (row in store.listInstalledModules()) {
-            if (row.type != "http") continue
+            if (row.type !in setOf("http", "host") || !row.enabled) continue
             val manifest = runCatching {
                 ModuleManifests.parse(row.manifestJson)
             }.getOrNull() ?: continue
-            if (!ModuleManifests.validate(manifest).ok) continue
+            if (!ModuleManifests.validate(manifest).ok || manifest.type != row.type || manifest.id != row.moduleId) continue
+            if (row.type == "host" && !row.signatureOk) continue
             if (runtime.module(manifest.id) == null) {
-                runCatching { runtime.register(HttpModule(manifest)) }
+                createAdapter(manifest)?.let { runtime.register(it) }
             }
         }
         ModuleRegistryHolder.update(runtime.modules().map { it.manifest })
@@ -75,16 +78,22 @@ class ModuleInstaller(
     }
 
     fun installFromManifest(
-        manifest: ModuleManifest,
-        packageBytes: ByteArray?,
+        raw: ByteArray,
         official: Boolean,
         signatureBase64: String?,
         userId: String,
+        expectedId: String? = null,
+        expectedVersion: String? = null,
     ): InstallResult {
-        val raw = ModuleManifests.toJson(manifest).toString().toByteArray(Charsets.UTF_8)
-        return install(manifest, raw, packageBytes, official, signatureBase64, userId)
+        val manifest = runCatching { ModuleManifests.parse(raw.toString(Charsets.UTF_8)) }.getOrNull()
+            ?: return InstallResult(false, "Манифест не читается.")
+        if (expectedId != null && (manifest.id != expectedId || manifest.version != expectedVersion)) {
+            return InstallResult(false, "Загруженный модуль не совпадает с записью каталога.")
+        }
+        return install(manifest, raw, null, official, signatureBase64, userId)
     }
 
+    @Synchronized
     fun remove(moduleId: String): Boolean {
         val module = runtime.module(moduleId) ?: return false
         if (module.manifest.type == "builtin" || module.manifest.type == "device") return false
@@ -95,6 +104,7 @@ class ModuleInstaller(
         return true
     }
 
+    @Synchronized
     private fun install(
         manifest: ModuleManifest,
         rawManifest: ByteArray,
@@ -107,22 +117,29 @@ class ModuleInstaller(
         if (!validation.ok) {
             return InstallResult(false, "Манифест отклонён: ${validation.errors.joinToString(", ")}")
         }
-        if (manifest.type != "http") {
-            return InstallResult(false, "Из файла ставятся только HTTP-модули; ${manifest.type} не поддерживается.")
+        val adapter = createAdapter(manifest)
+            ?: return InstallResult(false, "Этот тип модуля или адаптер не поддерживается.")
+        if (manifest.type == "host" && packageBytes != null) {
+            return InstallResult(false, "Системный адаптер устанавливается по подписанному манифесту.")
         }
-        if (runtime.module(manifest.id) != null && runtime.module(manifest.id)!!.manifest.type != "http") {
+        val previous = runtime.module(manifest.id)?.manifest
+        if (previous != null && (previous.type in setOf("builtin", "device") || previous.type != manifest.type)) {
             return InstallResult(false, "Модуль ${manifest.id} уже встроен в сервер.")
+        }
+        if (previous != null && compareVersions(manifest.version, previous.version) < 0) {
+            return InstallResult(false, "Установлена более новая версия этого модуля.")
         }
         manifest.minServerVersion?.let { min ->
             if (compareVersions(serverVersion(), min) < 0) {
                 return InstallResult(false, "Нужен сервер $min или новее.")
             }
         }
-        val publicKey = store.getSetting("registry_public_key").orEmpty()
+        val publicKey = if (manifest.type == "host") officialKey else
+            store.getSetting("registry_public_key")?.takeIf { it.isNotBlank() } ?: officialKey
         val signatureOk = if (!signatureBase64.isNullOrBlank()) {
             SignatureVerifier.verify(publicKey, rawManifest, signatureBase64)
         } else false
-        if (official && !signatureOk) {
+        if ((official || manifest.official || manifest.type == "host") && !signatureOk) {
             return InstallResult(false, "Официальный модуль не подписан или подпись неверна.")
         }
 
@@ -142,14 +159,21 @@ class ModuleInstaller(
                 signatureOk = signatureOk,
                 enabled = true,
             ))
-            runtime.unregister(manifest.id)
-            runtime.register(HttpModule(manifest))
+            runtime.register(adapter, replace = previous != null)
             store.ensureUserIntegration(userId, manifest.id, manifest.version)
+            store.updateUserIntegration(userId, manifest.id, enabled = true, status = "connected", clearError = true)
+            if (manifest.type == "host") store.setSetting("catalog_installed:$userId:${manifest.id}", "1")
             ModuleRegistryHolder.update(runtime.modules().map { it.manifest })
             return InstallResult(true, "Модуль «${manifest.name}» установлен.", manifest, signatureOk)
         } catch (e: Throwable) {
             return InstallResult(false, "Установка не удалась: ${e.message ?: e.javaClass.simpleName}")
         }
+    }
+
+    private fun createAdapter(manifest: ModuleManifest): BuiltinModule? = when (manifest.type) {
+        "http" -> HttpModule(manifest)
+        "host" -> hostAdapter(manifest)
+        else -> null
     }
 
     private fun compareVersions(current: String, minimum: String): Int {

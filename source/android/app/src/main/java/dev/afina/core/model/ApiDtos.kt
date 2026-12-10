@@ -295,6 +295,7 @@ data class CatalogModuleDto(
     val sha256: String? = null,
     val signature: String? = null,
     val minServerVersion: String? = null,
+    val repositoryUrl: String? = null,
 )
 
 @Serializable

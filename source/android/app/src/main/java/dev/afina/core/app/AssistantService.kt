@@ -127,6 +127,10 @@ class AssistantService : Service() {
     }
 
     private fun startWakeForeground() {
+        val speech = runtime.speech.status()
+        if (!runtime.hasAdmin() || runtime.manualCaptureActive ||
+            !runtime.settings.getBool("wake_enabled") || !speech.asrLoaded || !speech.vadLoaded
+        ) return
         if (wakeActive) {
             wakeController?.refreshMute()
             return

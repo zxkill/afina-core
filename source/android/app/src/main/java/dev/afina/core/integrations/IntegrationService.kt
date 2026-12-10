@@ -22,7 +22,7 @@ class IntegrationService(
 ) {
 
     fun ensureDefaults(userId: String) {
-        for (module in runtime.modules()) {
+        for (module in runtime.modules().filter { runtime.isInstalledFor(userId, it.manifest.id) }) {
             store.ensureUserIntegration(
                 userId, module.manifest.id, module.manifest.version, module.manifest.defaultEnabled,
             )
@@ -32,7 +32,7 @@ class IntegrationService(
     fun list(userId: String): List<IntegrationDto> {
         ensureDefaults(userId)
         val rows = store.listUserIntegrations(userId).associateBy { it.moduleId }
-        return runtime.modules().map { module ->
+        return runtime.modules().filter { runtime.isInstalledFor(userId, it.manifest.id) }.map { module ->
             val manifest = module.manifest
             val row = rows[manifest.id]
             val enabled = row?.enabled ?: true
@@ -60,12 +60,13 @@ class IntegrationService(
                 secretFields = secretFields(userId, manifest.id),
                 oauthSupported = manifest.auth != null,
                 authorized = oauth?.isAuthorized(userId, manifest.id) ?: false,
-                canRemove = manifest.type == "http",
+                canRemove = manifest.type in setOf("http", "host"),
             )
         }
     }
 
-    fun setEnabled(userId: String, moduleId: String, enabled: Boolean): IntegrationDto? {        if (runtime.module(moduleId) == null) return null
+    fun setEnabled(userId: String, moduleId: String, enabled: Boolean): IntegrationDto? {
+        if (!runtime.isInstalledFor(userId, moduleId)) return null
         store.ensureUserIntegration(userId, moduleId, runtime.module(moduleId)!!.manifest.version)
         store.updateUserIntegration(
             userId, moduleId,
@@ -77,6 +78,7 @@ class IntegrationService(
     }
 
     suspend fun health(userId: String, moduleId: String): IntegrationHealthDto? {
+        if (!runtime.isInstalledFor(userId, moduleId)) return null
         val module = runtime.module(moduleId) ?: return null
         store.ensureUserIntegration(userId, moduleId, module.manifest.version)
         val enabled = store.getUserIntegration(userId, moduleId)?.enabled ?: true
@@ -101,6 +103,7 @@ class IntegrationService(
      * never stored in settings_json or returned to the client.
      */
     fun updateSettings(userId: String, moduleId: String, incoming: kotlinx.serialization.json.JsonObject): IntegrationDto? {
+        if (!runtime.isInstalledFor(userId, moduleId)) return null
         val module = runtime.module(moduleId) ?: return null
         store.ensureUserIntegration(userId, moduleId, module.manifest.version)
         val passwordNames = passwordFieldNames(module.manifest)

@@ -17,7 +17,9 @@ class ProductActivity : ComponentActivity() {
     private lateinit var api: LocalApi
     private var pendingDeviceAction: (() -> Unit)? = null
 
-    private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { }
+    private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        syncWake()
+    }
     private val credentials = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == RESULT_OK) pendingDeviceAction?.invoke()
         pendingDeviceAction = null
@@ -27,6 +29,7 @@ class ProductActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         api = LocalApi(CoreApp.runtime)
         startCoreService()
+        observeWake()
         requestPermissions()
         val forceOnboarding = intent.getBooleanExtra("preview_onboarding", false)
         val openSection = intent.getStringExtra("open_section")

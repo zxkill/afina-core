@@ -68,7 +68,9 @@ class AssistantRuntime(val context: Context) {
     val memoryRepository = dev.afina.core.memory.MemoryRepository(context, store)
     val embeddingModel = dev.afina.core.memory.EmbeddingFactory.create(context, store)
     val memoryRetrieval = dev.afina.core.memory.MemoryRetrieval(memoryRepository, embeddingModel)
-    val contextBuilder = dev.afina.core.memory.ContextBuilder(store, memoryRepository, memoryRetrieval, memory)
+    val contextBuilder = dev.afina.core.memory.ContextBuilder(store, memoryRepository, memoryRetrieval, memory) {
+        toolRuntime.isModuleEnabled(it, "memory")
+    }
     val memoryManager = dev.afina.core.memory.MemoryManager(memoryRepository, events) { item ->
         scope.launch {
             try { memoryRetrieval.index(item) } catch (_: Throwable) {}
@@ -79,7 +81,7 @@ class AssistantRuntime(val context: Context) {
     val llmMemoryExtractor = dev.afina.core.memory.LlmMemoryExtractor(llm, memoryRepository, store)
     val memoryExtraction = dev.afina.core.memory.MemoryExtractionService(
         store, memoryRepository, memoryRetrieval, memoryExtractor, llmMemoryExtractor, memoryManager, events, metrics,
-    )
+    ) { toolRuntime.isModuleEnabled(it, "memory") }
     val speech = SpeechService(context, store, metrics)
     private val speechModels = dev.afina.core.setup.SpeechModels(context)
     val speechPreparation = speechModels.state
@@ -91,6 +93,8 @@ class AssistantRuntime(val context: Context) {
     val serverState = kotlinx.coroutines.flow.MutableStateFlow(ServerState())
     private val serverStateLock = Any()
     @Volatile var manualListenHandler: (() -> Boolean)? = null
+    @Volatile var manualCaptureActive = false
+    @Volatile var visibleActivity: java.lang.ref.WeakReference<android.app.Activity>? = null
 
     /**
      * Updates the visible stage and/or the last phrase/reply/tool. Level-only
@@ -166,75 +170,6 @@ class AssistantRuntime(val context: Context) {
         }
     }
 
-    // ---------------------------------------------------------- quick timer
-    val quickTimer = kotlinx.coroutines.flow.MutableStateFlow(QuickTimerState())
-    private var quickTimerJob: kotlinx.coroutines.Job? = null
-
-    private fun armQuickTimer(endsAt: Long) {
-        quickTimerJob?.cancel()
-        quickTimerJob = scope.launch {
-            kotlinx.coroutines.delay((endsAt - System.currentTimeMillis()).coerceAtLeast(0L))
-            synchronized(serverStateLock) {
-                val s = quickTimer.value
-                if (s.status == "running" && !s.paused) {
-                    quickTimer.value = s.copy(status = "finished", remainingMs = 0, endsAt = 0)
-                }
-            }
-            scope.launch {
-                kotlinx.coroutines.delay(20_000)
-                if (quickTimer.value.status == "finished") quickTimer.value = QuickTimerState()
-            }
-        }
-    }
-
-    fun startQuickTimer(seconds: Int, label: String = "Таймер") {
-        val duration = seconds.coerceIn(1, 86_400) * 1000L
-        val endsAt = System.currentTimeMillis() + duration
-        quickTimer.value = QuickTimerState(
-            id = java.util.UUID.randomUUID().toString(),
-            label = label.ifBlank { "Таймер" }.take(60),
-            durationMs = duration,
-            endsAt = endsAt,
-            remainingMs = duration,
-            paused = false,
-            status = "running",
-        )
-        armQuickTimer(endsAt)
-    }
-
-    fun pauseQuickTimer() {
-        val s = quickTimer.value
-        if (s.status != "running" || s.paused) return
-        val remaining = (s.endsAt - System.currentTimeMillis()).coerceAtLeast(0L)
-        quickTimerJob?.cancel()
-        quickTimer.value = s.copy(paused = true, remainingMs = remaining, endsAt = 0)
-    }
-
-    fun resumeQuickTimer() {
-        val s = quickTimer.value
-        if (s.status != "running" || !s.paused) return
-        val endsAt = System.currentTimeMillis() + s.remainingMs.coerceAtLeast(1L)
-        quickTimer.value = s.copy(paused = false, endsAt = endsAt)
-        armQuickTimer(endsAt)
-    }
-
-    fun addQuickTimerMinute() {
-        val s = quickTimer.value
-        if (s.status != "running") return
-        if (s.paused) {
-            quickTimer.value = s.copy(remainingMs = s.remainingMs + 60_000)
-        } else {
-            val endsAt = s.endsAt + 60_000
-            quickTimer.value = s.copy(endsAt = endsAt)
-            armQuickTimer(endsAt)
-        }
-    }
-
-    fun cancelQuickTimer() {
-        quickTimerJob?.cancel()
-        quickTimerJob = null
-        quickTimer.value = QuickTimerState()
-    }
     @Volatile var pinSubmitHandler: ((String) -> Unit)? = null
     @Volatile var pinCancelHandler: (() -> Unit)? = null
     fun submitPin(pin: String) { pinSubmitHandler?.invoke(pin) }
@@ -301,46 +236,40 @@ class AssistantRuntime(val context: Context) {
     val toolRuntime = ToolRuntime(store, permissions)
     val oauth = OAuthService(store)
     val integrations = IntegrationService(store, toolRuntime, oauth)
-    val moduleInstaller = ModuleInstaller(store, toolRuntime, context.filesDir) {
-        version.substringAfter('/')
-    }
-    val registry = RegistryService(store, moduleInstaller, toolRuntime)
+    val moduleInstaller = ModuleInstaller(
+        store, toolRuntime, context.filesDir,
+        officialKey = context.assets.open("public-key.txt").bufferedReader().use { it.readText().trim() },
+        hostAdapter = { manifest ->
+            when (manifest.id) {
+                "weather" -> WeatherModule(weather, manifest)
+                "memory" -> MemoryModule(store, memoryRepository, memoryManager, memoryRetrieval, permissions, manifest)
+                "dev.afina.email" -> EmailModule(oauth, manifest)
+                else -> null
+            }
+        },
+        serverVersion = { appVersion },
+    )
+    val registry = RegistryService(context, store, moduleInstaller, toolRuntime)
     val skills = SkillRegistry()
 
     init {
         tools.register(VolumeTool())
             .register(CalculatorTool())
-            .register(ShoppingListTool())
-            .register(TaskScheduleTool())
             .register(DeviceStatusTool())
             .register(DeviceControlTool())
             .register(SkillDiscoveryTool())
-            .register(WebSearchTool())
-            .register(WebFetchTool())
 
         // First-party builtin modules. Behavior lives in the module; the core
         // only knows toolId -> module -> execute.
         toolRuntime.register(TimeModule())
-        toolRuntime.register(WeatherModule(weather))
-        toolRuntime.register(MemoryModule(store, memoryRepository, memoryManager, memoryRetrieval, permissions))
-        toolRuntime.register(DeviceModule(store, clientToolHub))
-        toolRuntime.register(EmailModule(oauth))
+        val androidTools = AndroidSystemTools(context) { visibleActivity?.get() }
+        toolRuntime.register(DeviceModule(store, clientToolHub, ::localDeviceId, androidTools))
         moduleInstaller.loadInstalled()
-        ModuleRegistryHolder.update(toolRuntime.modules().map { it.manifest })
-        for (adapter in toolRuntime.toolAdapters()) tools.register(adapter)
-
-        // Local intent routing still resolves a skill id; builtin module skills
-        // delegate their work to ToolRuntime.
-        skills.register(ModuleSkill(toolRuntime.module("time")!!, toolRuntime))
-            .register(ModuleSkill(toolRuntime.module("weather")!!, toolRuntime))
-            .register(ModuleSkill(toolRuntime.module("android-device")!!, toolRuntime))
-            .register(CalculatorSkill())
-            .register(ShoppingSkill())
-            .register(ReminderSkill())
+        refreshToolAdapters()
+        skills.register(CalculatorSkill())
             .register(VolumeSkill())
             .register(DiagnosticsSkill())
             .register(SmallTalkSkill())
-            .register(ModuleSkill(toolRuntime.module("memory")!!, toolRuntime))
     }
 
     @Volatile var notifier: ((String, String) -> Boolean)? = null
@@ -590,14 +519,12 @@ class AssistantRuntime(val context: Context) {
         try { store.closeStore() } catch (_: Throwable) {}
     }
 
-    /** Registers adapters for modules installed after startup. */
+    @Synchronized
     fun refreshToolAdapters() {
-        for (adapter in toolRuntime.toolAdapters()) {
-            if (tools.get(adapter.metadata.id) == null) {
-                runCatching { tools.register(adapter) }
-            }
-        }
-        ModuleRegistryHolder.update(toolRuntime.modules().map { it.manifest })
+        val modules = toolRuntime.modules()
+        tools.replaceModuleTools(toolRuntime.toolAdapters())
+        skills.replaceModuleSkills(modules.filter { it.manifest.intents.isNotEmpty() }.map { ModuleSkill(it, toolRuntime) })
+        ModuleRegistryHolder.update(modules.map { it.manifest })
     }
 
     /** Metadata-only list used by diagnostics; never includes tool arguments. */

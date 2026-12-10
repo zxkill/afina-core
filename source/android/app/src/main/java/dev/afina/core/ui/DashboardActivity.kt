@@ -6,11 +6,9 @@ import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import dev.afina.core.app.AssistantService
 import dev.afina.core.app.CoreApp
 
 /**
@@ -26,6 +24,7 @@ class DashboardActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        observeWake()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         if (Build.VERSION.SDK_INT >= 27) {
             setShowWhenLocked(true)
@@ -69,15 +68,6 @@ class DashboardActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         if (::oled.isInitialized) oled.onResume()
-        // A microphone FGS may only be started while the app is visible. The
-        // dashboard is the desk appliance's visible activity, so this is the
-        // only place that enables wake listening.
-        val enabled = CoreApp.runtime.settings.getBool("wake_enabled")
-        val intent = Intent(this, AssistantService::class.java)
-            .setAction(if (enabled) AssistantService.ACTION_WAKE_START else AssistantService.ACTION_WAKE_STOP)
-        runCatching {
-            if (enabled) ContextCompat.startForegroundService(this, intent) else startService(intent)
-        }
     }
 
     override fun onDestroy() {

@@ -397,7 +397,7 @@ class SettingsRegistry(private val store: CoreStore) {
 
             SettingDef(
                 "wake_enabled", SettingGroup.WAKE, SettingType.BOOL, "Голосовая активация",
-                "По умолчанию выключена до приёмки CORE-002.9.", "0",
+                "Срабатывает на «Афина» и «Эй, Афина» после разрешения микрофона и загрузки моделей.", "1",
             ),
             SettingDef(
                 "wake_phrases", SettingGroup.WAKE, SettingType.STRING, "Фразы активации",

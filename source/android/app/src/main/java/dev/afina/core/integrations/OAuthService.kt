@@ -64,7 +64,7 @@ class OAuthService(private val store: CoreStore) {
         if (clientId.isBlank()) {
             return error(
                 "oauth_not_configured",
-                "Укажите client_id Google в настройках модуля. Публичный клиент проекта появится в следующем обновлении.",
+                "Укажите Google OAuth Client ID в настройках модуля.",
             )
         }
         val clientSecret = settings.string("clientSecret")
@@ -73,6 +73,9 @@ class OAuthService(private val store: CoreStore) {
         val redirect = settings.string("redirectUri")
             ?: auth.string("redirectUri")
             ?: "$publicBaseUrl/v1/oauth/callback/${manifest.id}"
+        if (!redirect.startsWith("https://")) {
+            return error("oauth_not_configured", "Укажите публичный HTTPS Redirect URI в настройках модуля.")
+        }
         val authorizationUrl = auth.string("authorizationUrl")
             ?: return error("oauth_not_configured", "Не задан authorization URL.")
         val tokenUrl = auth.string("tokenUrl")

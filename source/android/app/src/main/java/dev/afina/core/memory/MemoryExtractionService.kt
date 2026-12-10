@@ -22,6 +22,7 @@ class MemoryExtractionService(
     private val manager: MemoryManager,
     private val events: EventBus,
     private val metrics: MetricsRegistry,
+    private val moduleEnabled: (String) -> Boolean = { true },
 ) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val paused = AtomicBoolean(false)
@@ -30,6 +31,7 @@ class MemoryExtractionService(
     fun resume() { paused.set(false) }
 
     fun enqueue(userId: String, conversationId: String, now: Long = System.currentTimeMillis()): String? {
+        if (!moduleEnabled(userId)) return null
         if (store.getSetting("memory_optout:$conversationId") == "1") return null
         store.sessionForConversation(conversationId)?.let {
             if (store.getSetting("memory_optout:session:$it") == "1") return null
@@ -71,7 +73,7 @@ class MemoryExtractionService(
                 processed++
                 continue
             }
-            if (!repo.getPolicy(userId, "personal", "NORMAL").third) {
+            if (!moduleEnabled(userId) || !repo.getPolicy(userId, "personal", "NORMAL").third) {
                 repo.markJob(jobId, "done", "auto_extract_disabled")
                 processed++
                 continue
@@ -103,7 +105,7 @@ class MemoryExtractionService(
         if (conversationId == null) return
         if (store.getSetting("memory_optout:$conversationId") == "1") return
         if (store.getUser(userId) == null) return
-        if (!repo.getPolicy(userId, "personal", "NORMAL").third) return
+        if (!moduleEnabled(userId) || !repo.getPolicy(userId, "personal", "NORMAL").third) return
         // Re-read the conversation at execution time; do not trust a stale job
         // payload. The repository re-checks the owner as part of this read.
         val messages = store.recentMessages(conversationId, userId, 20)
@@ -116,7 +118,7 @@ class MemoryExtractionService(
         for (c in result.candidates) {
             if (store.getSetting("memory_optout:$conversationId") == "1") break
             if (store.getUser(userId) == null) break
-            if (!repo.getPolicy(userId, "personal", "NORMAL").third) break
+            if (!moduleEnabled(userId) || !repo.getPolicy(userId, "personal", "NORMAL").third) break
             if (c.origin == MemoryOrigin.ASSISTANT_INFERENCE || c.origin == MemoryOrigin.ASSUMPTION) continue
             if (MemoryPrivacyFilter.sensitivityOf(c.content) == MemorySensitivity.SECRET) continue
             val categoryPolicy = repo.getPolicy(userId, "personal", c.sensitivity.name)

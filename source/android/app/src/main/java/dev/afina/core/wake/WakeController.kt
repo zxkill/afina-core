@@ -580,32 +580,6 @@ class WakeController(
             followUpUntil = SystemClock.elapsedRealtime() + settings.getInt("wake_followup_ms")
             return
         }
-        val timer = QuickTimerCommand.parse(text)
-        if (timer != null) {
-            runtime.startQuickTimer(timer.seconds, timer.label)
-            val reply = "Таймер на ${QuickTimerCommand.human(timer.seconds)} поставлен."
-            runtime.updateServerState(stage = ServerStage.SPEAKING, reply = reply)
-            runtime.traces.stage(requestId, "tool", "timer_quick")
-            runtime.traces.finish(requestId, route = "timer_local", status = "ok", model = "")
-            setState(WakeState.SPEAKING)
-            runCatching {
-                val wav = runtime.speech.synthesize(reply)
-                runtime.traces.stage(requestId, "tts")
-                playWavBytes(wav, 1f) { level -> runtime.updateServerState(ttsLevel = level) }
-                runtime.traces.stage(requestId, "playback")
-            }.onFailure {
-                runtime.log.warn("wake_timer_tts_failed", mapOf("error" to (it.message ?: "tts")))
-            }
-            if (runtime.isAnswerCancelled()) {
-                setState(WakeState.LISTENING)
-                runtime.updateServerState(stage = ServerStage.IDLE)
-                return
-            }
-            runtime.updateServerStageIf(ServerStage.SPEAKING, ServerStage.IDLE)
-            setState(WakeState.FOLLOW_UP)
-            followUpUntil = SystemClock.elapsedRealtime() + settings.getInt("wake_followup_ms")
-            return
-        }
         val result = try {
             runtime.orchestrator.handle(
                 request,

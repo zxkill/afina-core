@@ -37,18 +37,3 @@ data class ServerState(
     /** Normalized TTS level for the speaking indicator (0..1). */
     val ttsLevel: Float = 0f,
 )
-
-/**
- * Minimal local timer used by the stage-A dashboard. Stage B replaces it with
- * the full server alarm/timer scheduler; it deliberately does not ring.
- */
-@Serializable
-data class QuickTimerState(
-    val id: String = "",
-    val label: String = "Таймер",
-    val durationMs: Long = 0,
-    val endsAt: Long = 0,
-    val remainingMs: Long = 0,
-    val paused: Boolean = false,
-    val status: String = "idle",
-)

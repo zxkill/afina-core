@@ -18,9 +18,11 @@ import kotlinx.serialization.json.put
  * the tools, but execution happens on the connected client through
  * ClientToolHub. The module is installed implicitly for every signed-in device.
  */
-class DeviceModule(
+internal class DeviceModule(
     private val store: CoreStore,
     private val hub: ClientToolHub,
+    private val localId: () -> String?,
+    private val local: AndroidSystemTools,
 ) : BuiltinModule {
 
     override val manifest = ModuleManifest(
@@ -28,7 +30,7 @@ class DeviceModule(
         name = "Этот телефон",
         version = "1.0.0",
         author = "Jarvis Core",
-        description = "Будильники, таймеры, напоминания, календарь, громкость и фонарик на подключённом телефоне.",
+        description = "Часы, календарь, контакты, настройки, батарея, громкость и фонарик Android.",
         type = "device",
         category = "device",
         permissions = listOf("device.alarm", "device.volume", "device.calendar", "device.flashlight"),
@@ -37,9 +39,18 @@ class DeviceModule(
             "alarm.set" to "alarm.set",
             "timer.set" to "timer.set",
             "reminder.set" to "reminder.set",
+            "reminder.add" to "reminder.set",
+            "reminder.list" to "calendar.open",
+            "reminder.cancel" to "calendar.open",
             "calendar.list" to "calendar.list",
             "calendar.create" to "calendar.create",
             "flashlight.set" to "flashlight.set",
+            "alarm.show" to "alarm.show",
+            "calendar.open" to "calendar.open",
+            "contacts.open" to "contacts.open",
+            "contacts.find" to "contacts.find",
+            "settings.open" to "settings.open",
+            "battery.get" to "battery.get",
         ),
         tools = listOf(
             ToolManifest(
@@ -71,7 +82,7 @@ class DeviceModule(
             ),
             ToolManifest(
                 name = "reminder.set",
-                description = "Создать системное напоминание на телефоне; сработает после перезагрузки.",
+                description = "Подготовить напоминание на телефоне.",
                 args = objectSchema(
                     mapOf(
                         "text" to stringProperty("Текст напоминания"),
@@ -95,7 +106,7 @@ class DeviceModule(
             ),
             ToolManifest(
                 name = "calendar.create",
-                description = "Создать событие в календаре телефона.",
+                description = "Открыть черновик события в календаре телефона.",
                 args = objectSchema(
                     mapOf(
                         "title" to stringProperty("Название события"),
@@ -125,10 +136,19 @@ class DeviceModule(
                 args = objectSchema(mapOf("on" to booleanProperty("Включить")), listOf("on")),
                 timeoutMs = 5000,
             ),
+            ToolManifest("alarm.show", "Открыть системные будильники."),
+            ToolManifest("calendar.open", "Открыть календарь телефона."),
+            ToolManifest("contacts.open", "Открыть приложение контактов."),
+            ToolManifest("contacts.find", "Найти контакт по имени.",
+                args = objectSchema(mapOf("query" to stringProperty("Имя контакта")), listOf("query"))),
+            ToolManifest("settings.open", "Открыть настройки Android. Раздел: general, wifi, bluetooth, display или sound.",
+                args = objectSchema(mapOf("section" to stringProperty("Раздел настроек")))),
+            ToolManifest("battery.get", "Узнать процент заряда телефона."),
         ),
     )
 
     override suspend fun authorize(context: ToolCallContext, tool: ToolManifest): PermissionDecision? {
+        if (context.deviceId == localId()) return local.authorize(context, tool.name)
         val runtime = store.deviceRuntime(context.deviceId)
             ?: return PermissionDecision(false, false, "device_not_found")
         if (!supportsTool(runtime.capabilitiesJson, tool.name)) {
@@ -141,6 +161,7 @@ class DeviceModule(
     }
 
     override suspend fun execute(context: ToolCallContext, tool: ToolManifest): ToolCallResult {
+        if (context.deviceId == localId()) return local.execute(context, tool.name)
         val caller = context.clientTool
             ?: return ToolCallResult.failure(
                 "not_connected",
@@ -174,6 +195,9 @@ class DeviceModule(
             false
         }
     }
+
+    fun supportsDevice(deviceId: String, tool: String): Boolean =
+        deviceId == localId() || supportsTool(store.deviceRuntime(deviceId)?.capabilitiesJson, tool)
 
     private fun deviceErrorMessage(code: String): String = when (code) {
         "permission_required" -> "Чтобы выполнить действие, разрешите доступ в настройках Android."

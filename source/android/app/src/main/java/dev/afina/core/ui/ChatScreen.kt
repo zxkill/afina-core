@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import dev.afina.core.app.AssistantRuntime
 import dev.afina.core.app.LocalApi
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.jsonPrimitive
 import java.util.Base64
 import java.util.concurrent.LinkedBlockingQueue
@@ -79,6 +80,10 @@ fun ChatScreen(
         onDispose {
             capture.cancel()
             stopPlayback()
+            if (runtime.manualCaptureActive) {
+                runtime.manualCaptureActive = false
+                context.syncWake()
+            }
         }
     }
 
@@ -192,6 +197,8 @@ fun ChatScreen(
     fun toggleVoice() {
         if (capture.recording) {
             val wav = capture.stop()
+            runtime.manualCaptureActive = false
+            context.syncWake()
             if (wav == null) { message("Запись слишком короткая. Попробуйте ещё раз."); return }
             status = "Распознаю речь…"
             scope.launch {
@@ -211,16 +218,24 @@ fun ChatScreen(
             }
         } else {
             if (!capture.hasPermission()) { onRequestMic(); message("Разрешите доступ к микрофону."); return }
-            if (capture.start()) {
-                status = "Слушаю…"
-                scope.launch {
+            if (runtime.manualCaptureActive) return
+            runtime.manualCaptureActive = true
+            context.stopWake()
+            scope.launch {
+                kotlinx.coroutines.withTimeoutOrNull(1_000) {
+                    runtime.wakeState.first { it.state == dev.afina.core.wake.WakeState.OFF }
+                }
+                if (capture.start()) {
                     while (capture.recording) {
                         status = "Слушаю… ${(capture.level * 100).toInt()}%"
                         delay(120)
                     }
-                    status = "Распознаю речь…"
+                } else {
+                    runtime.manualCaptureActive = false
+                    context.syncWake()
+                    message("Микрофон недоступен.")
                 }
-            } else message("Микрофон недоступен.")
+            }
         }
     }
 

@@ -149,6 +149,7 @@ class VolumeTool : Tool {
 
 class ToolRegistry {
     private val tools = linkedMapOf<String, Tool>()
+    @Volatile private var moduleTools: Map<String, Tool> = emptyMap()
 
     fun register(tool: Tool): ToolRegistry {
         require(tools.putIfAbsent(tool.metadata.id, tool) == null) {
@@ -157,13 +158,19 @@ class ToolRegistry {
         return this
     }
 
-    fun get(id: String): Tool? = tools[id]
-    fun list(): List<ToolMetadata> = tools.values.map { it.metadata }
+    fun replaceModuleTools(updated: List<Tool>) {
+        moduleTools = updated.groupBy { it.metadata.id }.mapNotNull { (id, entries) ->
+            entries.firstOrNull()?.let { id to it }
+        }.toMap()
+    }
+
+    fun get(id: String): Tool? = tools[id] ?: moduleTools[id]
+    fun list(): List<ToolMetadata> = (tools + moduleTools.filterKeys { it !in tools }).values.map { it.metadata }
     fun byFunctionName(name: String): Tool? =
-        tools.values.firstOrNull { it.metadata.functionName == name || it.metadata.id == name }
+        get(name) ?: (tools.values + moduleTools.values).firstOrNull { it.metadata.functionName == name }
 
     suspend fun execute(id: String, context: ToolContext): ToolResult {
-        val tool = tools[id] ?: return ToolResult(false, "tool_not_registered")
+        val tool = get(id) ?: return ToolResult(false, "tool_not_registered")
         val decision = context.check(
             Operation.EXECUTE,
             ResourceRef("tool", deviceId = context.request.deviceId, risk = tool.metadata.risk),

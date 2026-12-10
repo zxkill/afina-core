@@ -49,6 +49,7 @@ fun CompanionRoot(
     initialPage: String? = null,
 ) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     val snackbar = remember { SnackbarHostState() }
     var boot by remember { mutableStateOf<BootState>(if (forceOnboarding) BootState.Onboarding else BootState.Loading) }
     var tab by remember { mutableIntStateOf(initialTab) }
@@ -92,7 +93,10 @@ fun CompanionRoot(
                     runtime = runtime,
                     api = api,
                     onRequestMic = onRequestMic,
-                    onDone = { boot = BootState.Ready },
+                    onDone = {
+                        boot = BootState.Ready
+                        context.syncWake()
+                    },
                     message = ::message,
                 )
                 BootState.Login -> LoginScreen(
@@ -189,6 +193,7 @@ private fun MainShell(
             onLogout = onLogout,
             onRequestMic = onRequestMic,
             message = message,
+            onNavigate = { onSettingsPage(it) },
         )
         return
     }
@@ -364,10 +369,10 @@ private fun OnboardingScreen(
                     OutlinedButton(onClick = { step++ }, Modifier.fillMaxWidth()) { Text("Подключить позже") }
                 }
                 4 -> {
-                    Text("Голосовая идентификация помогает узнать говорящего, но не заменяет пароль для чувствительных действий.")
-                    Text("Записать голос можно позже в разделе «Настройки → Голос».")
+                    Text("Когда модели будут готовы, скажите «Афина, который час». Голосовая активация включена по умолчанию.")
+                    Text("Режим «Только знакомые голоса» можно включить после записи образцов в разделе «Возможности».")
                     Button(onClick = onRequestMic, Modifier.fillMaxWidth()) { Text("Разрешить микрофон") }
-                    OutlinedButton(onClick = { step++ }, Modifier.fillMaxWidth()) { Text("Настроить позже") }
+                    OutlinedButton(onClick = { step++ }, Modifier.fillMaxWidth()) { Text("Продолжить") }
                 }
                 5 -> {
                     Text("Для первого разговора выбран Kilo Auto Free. Ключ для него не нужен.")

@@ -330,16 +330,17 @@ class IntentRouter(private val clock: () -> Long = { System.currentTimeMillis() 
             if (what.startsWith("в ")) what = what.substring(2)
             if (what.length > 200) what = what.take(200)
             val params = mutableMapOf("action" to "add", "text" to what, "original" to t)
-            if (parsed != null) params["dueAt"] = parsed.first.toString()
-            out += RoutedIntent("reminder.add", "reminder", 0.93f, params, "reminder_add")
+            if (parsed != null) {
+                params["dueAt"] = parsed.first.toString()
+                params["atEpochMs"] = parsed.first.toString()
+            }
+            out += RoutedIntent("reminder.add", "android-device", 0.93f, params, "reminder_add")
         }
         if (rx("(какие|покажи|список|мои)\\s+(у меня\\s+)?(есть\\s+)?напоминани|что\\s+(мне\\s+)?напомина").containsMatchIn(t)) {
-            out += RoutedIntent("reminder.list", "reminder", 0.93f, mapOf("action" to "list"), "reminder_list")
+            out += RoutedIntent("reminder.list", "android-device", 0.93f, emptyMap(), "reminder_list")
         }
         if (rx("(отмени|удали|убери)\\s+(напоминание|напоминания)").containsMatchIn(t)) {
-            val query = t.replace(rx("^(отмени|удали|убери)\\s+(напоминание|напоминания)\\s*"), "").trim()
-            out += RoutedIntent("reminder.cancel", "reminder", 0.93f,
-                mapOf("action" to "cancel", "query" to query), "reminder_cancel")
+            out += RoutedIntent("reminder.cancel", "android-device", 0.93f, emptyMap(), "reminder_cancel")
         }
         return out
     }
@@ -462,6 +463,27 @@ class IntentRouter(private val clock: () -> Long = { System.currentTimeMillis() 
 
     private fun deviceCandidates(t: String, zone: ZoneId): List<RoutedIntent> {
         val out = mutableListOf<RoutedIntent>()
+        fun system(intent: String, params: Map<String, String> = emptyMap()) {
+            out += RoutedIntent(intent, "android-device", 0.96f, params, intent.replace('.', '_'))
+        }
+
+        if (rx("^(открой|покажи)\\s+(все\\s+)?будильники").containsMatchIn(t)) system("alarm.show")
+        if (rx("^открой\\s+календарь").containsMatchIn(t)) system("calendar.open")
+        if (rx("^(открой|покажи)\\s+контакты").containsMatchIn(t)) system("contacts.open")
+        rx("^(?:найди|поищи)\\s+(?:контакт|в контактах)\\s+(.+)").find(t)?.let {
+            system("contacts.find", mapOf("query" to it.groupValues[1].trim().take(100)))
+        }
+        if (rx("(сколько|какой|уровень|покажи|осталось).*заряд|^заряд батареи").containsMatchIn(t)) system("battery.get")
+        if (rx("^открой\\s+настройки").containsMatchIn(t)) {
+            val section = when {
+                rx("wi[ -]?fi|вай[ -]?фай").containsMatchIn(t) -> "wifi"
+                rx("bluetooth|блютуз").containsMatchIn(t) -> "bluetooth"
+                t.contains("экран") -> "display"
+                t.contains("звук") -> "sound"
+                else -> "general"
+            }
+            system("settings.open", mapOf("section" to section))
+        }
 
         val alarm = rx("(?:поставь|заведи|создай|установи|разбуди(?:\\s+меня)?)\\s+(?:будильник\\s+)?(?:в|на|к)?\\s*(\\d{1,2})(?:[:.](\\d{2}))?").find(t)
             ?: rx("будильник\\s+(?:в|на|к)?\\s*(\\d{1,2})(?:[:.](\\d{2}))?").find(t)
@@ -478,15 +500,16 @@ class IntentRouter(private val clock: () -> Long = { System.currentTimeMillis() 
             }
         }
 
-        rx("(?:поставь\\s+)?таймер\\s+(?:на\\s+)?(\\d{1,3})\\s*(секунд\\w*|мин\\w*|час\\w*)").find(t)?.let { m ->
-            val n = m.groupValues[1].toLongOrNull()
+        val timerText = RussianNumberWords.replace(t)
+        rx("(?<![\\p{L}\\p{N}])таймер\\s+(?:на\\s+)?(?:(\\d{1,4})\\s*)?(секунд[а-я]*|минут[а-я]*|час[а-я]*)(?![\\p{L}\\p{N}])")
+            .find(timerText)?.let { m ->
+            val n = m.groupValues[1].toLongOrNull() ?: 1L
             val seconds = when {
-                n == null -> null
                 m.groupValues[2].startsWith("сек") -> n
                 m.groupValues[2].startsWith("мин") -> n * 60
                 else -> n * 3600
             }
-            if (seconds != null && seconds in 1..86_400) {
+            if (seconds in 1..86_400) {
                 out += RoutedIntent("timer.set", "android-device", 0.94f,
                     mapOf("seconds" to seconds.toString()), "timer_set")
             }

@@ -35,7 +35,7 @@ data class ModuleManifest(
     val auth: JsonElement? = null,
     val health: HealthSpec? = null,
     val endpoints: EndpointSpec? = null,
-    /** Builtin-only extension: routed intent id -> tool name. */
+    /** Routed intent id -> tool name. */
     val intents: Map<String, String> = emptyMap(),
     val official: Boolean = false,
     /** Optional modules can start disabled until the user enables them. */
@@ -84,7 +84,7 @@ object ModuleManifests {
     private val versionPattern = Regex("^\\d+\\.\\d+\\.\\d+(?:[-+][0-9A-Za-z.-]+)?$")
     private val toolPattern = Regex("^[a-z][a-z0-9_]*(?:\\.[a-z][a-z0-9_]*)?$")
     private val scopePattern = Regex("^[a-z][a-z0-9_.*-]{1,48}$")
-    private val allowedTypes = setOf("builtin", "http", "mcp", "device")
+    private val allowedTypes = setOf("builtin", "http", "mcp", "device", "host")
     private val allowedConfirmations = setOf("never", "always", "sensitive")
 
     fun parse(text: String): ModuleManifest {
@@ -147,7 +147,7 @@ object ModuleManifests {
                 warnings += "allowed_hosts_missing"
             }
         }
-        if (m.type == "builtin" && m.intents.values.any { name -> m.tools.none { it.name == name } }) {
+        if (m.intents.values.any { name -> m.tools.none { it.name == name } }) {
             errors += "intent_points_to_unknown_tool"
         }
         return ManifestValidation(errors.distinct(), warnings.distinct())

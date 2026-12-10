@@ -45,7 +45,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.afina.core.app.AssistantRuntime
 import dev.afina.core.model.IntegrationDto
-import dev.afina.core.model.QuickTimerState
 import dev.afina.core.model.ServerStage
 import dev.afina.core.model.ServerState
 import dev.afina.core.observability.RequestTrace
@@ -130,7 +129,6 @@ fun DashboardScreen(
     var shadeOpen by remember { mutableStateOf(false) }
     val wakeRequest by runtime.displayWakeRequest.collectAsState()
     val serverState by runtime.serverState.collectAsState()
-    val quickTimer by runtime.quickTimer.collectAsState()
     val wake by runtime.wakeState.collectAsState()
 
     LaunchedEffect(serverState.stage) {
@@ -167,6 +165,11 @@ fun DashboardScreen(
     }
     LaunchedEffect(weatherRefresh, oled.mode) {
         if (oled.mode == OledMode.NIGHT) return@LaunchedEffect
+        if (!runtime.toolRuntime.isModuleEnabled(runtime.adminUser()?.userId, "weather")) {
+            weather = null
+            weatherError = false
+            return@LaunchedEffect
+        }
         weatherError = false
         val result = runCatching { runtime.weather.snapshot("Магнитогорск") }
         weather = result.getOrNull()
@@ -215,7 +218,6 @@ fun DashboardScreen(
                     oled = oled,
                     dash = dash,
                     state = serverState,
-                    timer = quickTimer,
                     weather = weather,
                     weatherError = weatherError,
                     reminder = reminder,
@@ -276,7 +278,6 @@ private fun ActiveScene(
     oled: OledController,
     dash: DashSnapshot,
     state: ServerState,
-    timer: QuickTimerState,
     weather: WeatherSkill.WeatherSnapshot?,
     weatherError: Boolean,
     reminder: ReminderSnapshot?,
@@ -302,7 +303,6 @@ private fun ActiveScene(
                         wide = wide,
                         dash = dash,
                         state = state,
-                        timer = timer,
                         weather = weather,
                         weatherError = weatherError,
                         reminder = reminder,
@@ -314,7 +314,6 @@ private fun ActiveScene(
                     ScenePage.ACTIVITY -> ActivityPage(dash, state, onOpenPanel)
                     ScenePage.HOME -> HomePage(
                         state = state,
-                        timer = timer,
                         weather = weather,
                         weatherError = weatherError,
                         reminder = reminder,
@@ -340,7 +339,6 @@ private fun NowPage(
     wide: Boolean,
     dash: DashSnapshot,
     state: ServerState,
-    timer: QuickTimerState,
     weather: WeatherSkill.WeatherSnapshot?,
     weatherError: Boolean,
     reminder: ReminderSnapshot?,
@@ -358,7 +356,7 @@ private fun NowPage(
         }
     }
     val interaction = remember { MutableInteractionSource() }
-    val cards = activeCards(state, timer, reminder, mail, weather)
+    val cards = activeCards(state, reminder, mail, weather)
     if (wide) {
         Row(
             Modifier
@@ -402,7 +400,6 @@ private fun NowPage(
                 DialogueCard(state, onOpenPanel)
                 cards.take(2).forEach { card ->
                     when (card) {
-                        CardKind.TIMER -> TimerCard(timer, runtime) { onOpenPanel(null, null) }
                         CardKind.REMINDER -> reminder?.let { ReminderCard(it, runtime, onOpenPanel) }
                         CardKind.MAIL -> mail?.let { MailCard(it, onOpenPanel) }
                         CardKind.WEATHER -> WeatherCard(weather, weatherError, onWeatherRefresh) { onOpenPanel(null, "display") }
@@ -430,7 +427,6 @@ private fun NowPage(
             DialogueCard(state, onOpenPanel)
             cards.take(1).forEach { card ->
                 when (card) {
-                    CardKind.TIMER -> TimerCard(timer, runtime) { onOpenPanel(null, null) }
                     CardKind.REMINDER -> reminder?.let { ReminderCard(it, runtime, onOpenPanel) }
                     CardKind.MAIL -> mail?.let { MailCard(it, onOpenPanel) }
                     CardKind.WEATHER -> WeatherCard(weather, weatherError, onWeatherRefresh) { onOpenPanel(null, "display") }
@@ -447,16 +443,14 @@ private fun NowPage(
     }
 }
 
-private enum class CardKind { TIMER, REMINDER, MAIL, WEATHER, ERROR }
+private enum class CardKind { REMINDER, MAIL, WEATHER, ERROR }
 
 private fun activeCards(
     state: ServerState,
-    timer: QuickTimerState,
     reminder: ReminderSnapshot?,
     mail: MailSnapshot?,
     weather: WeatherSkill.WeatherSnapshot?,
 ): List<CardKind> = buildList {
-    if (timer.status == "running" || timer.status == "finished") add(CardKind.TIMER)
     if (state.stage == ServerStage.ERROR) add(CardKind.ERROR)
     if (reminder != null) add(CardKind.REMINDER)
     if (mail?.issue != null) add(CardKind.MAIL)
@@ -531,7 +525,6 @@ private fun ActivityList(traces: List<RequestTrace>, onOpenPanel: (String?, Stri
 @Composable
 private fun HomePage(
     state: ServerState,
-    timer: QuickTimerState,
     weather: WeatherSkill.WeatherSnapshot?,
     weatherError: Boolean,
     reminder: ReminderSnapshot?,
@@ -546,10 +539,11 @@ private fun HomePage(
     ) {
         Spacer(Modifier.height(8.dp))
         Text("ДОМ", color = TextMuted, fontSize = 11.sp, letterSpacing = 2.sp)
-        if (timer.status == "running" || timer.status == "finished") TimerCard(timer, null) { onOpenPanel(null, null) }
         reminder?.let { ReminderCard(it, null, onOpenPanel) }
         mail?.let { MailCard(it, onOpenPanel) }
-        WeatherCard(weather, weatherError, onWeatherRefresh) { onOpenPanel(null, "display") }
+        if (weather != null || weatherError) {
+            WeatherCard(weather, weatherError, onWeatherRefresh) { onOpenPanel(null, "display") }
+        }
         HairlineCard(Modifier.fillMaxWidth()) {
             SectionLabel("УСТРОЙСТВО")
             Text(dash.version.ifBlank { "JARVIS CORE" }, color = TextPrimary, fontSize = 14.sp, fontFamily = FontFamily.Monospace)
@@ -659,55 +653,6 @@ private fun LevelBar(level: Float, color: Color, width: androidx.compose.ui.unit
                 .width(width * level.coerceIn(0f, 1f))
                 .background(color.copy(alpha = 0.85f), RoundedCornerShape(3.dp)),
         )
-    }
-}
-
-@Composable
-private fun TimerCard(
-    timer: QuickTimerState,
-    runtime: AssistantRuntime?,
-    onLongPress: (() -> Unit)? = null,
-) {
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(timer.endsAt, timer.paused, timer.status) {
-        while (timer.status == "running" && !timer.paused) {
-            now = System.currentTimeMillis()
-            delay(250)
-        }
-        now = System.currentTimeMillis()
-    }
-    val remaining = when {
-        timer.status == "finished" -> 0L
-        timer.paused -> timer.remainingMs
-        else -> (timer.endsAt - now).coerceAtLeast(0L)
-    }
-    val active = timer.status == "running" || timer.status == "finished"
-    if (!active) return
-    HairlineCard(Modifier.fillMaxWidth(), onLongPress = onLongPress) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            SectionLabel("ТАЙМЕР", Modifier.weight(1f))
-            Text(if (timer.status == "finished") "ГОТОВО" else if (timer.paused) "ПАУЗА" else "ИДЁТ", color = if (timer.status == "finished") Mint else Amber, fontSize = 10.sp, letterSpacing = 1.sp)
-        }
-        Text(
-            if (timer.status == "finished") "00:00" else formatTimer(remaining),
-            color = if (timer.status == "finished") Mint else ClockColor,
-            fontSize = 42.sp,
-            fontFamily = FontFamily.Monospace,
-            fontWeight = FontWeight.Light,
-            letterSpacing = (-1).sp,
-        )
-        Text(timer.label, color = TextMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (runtime != null && timer.status == "running") {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton(onClick = { if (timer.paused) runtime.resumeQuickTimer() else runtime.pauseQuickTimer() }) {
-                    Text(if (timer.paused) "Продолжить" else "Пауза", color = TextPrimary)
-                }
-                TextButton(onClick = { runtime.addQuickTimerMinute() }) { Text("+1 мин", color = TextPrimary) }
-                TextButton(onClick = { runtime.cancelQuickTimer() }) { Text("Отмена", color = Coral) }
-            }
-        } else if (runtime != null && timer.status == "finished") {
-            TextButton(onClick = { runtime.cancelQuickTimer() }) { Text("Скрыть", color = TextMuted) }
-        }
     }
 }
 

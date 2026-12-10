@@ -66,8 +66,8 @@ class ModuleManifestTest {
     }
 
     @Test
-    fun builtinManifestsAreValid() {
-        for (module in listOf(TimeModule().manifest, WeatherModuleStub.module(), MemoryModuleManifest.manifest)) {
+    fun builtinAndHostManifestsAreValid() {
+        for (module in listOf(TimeModule().manifest, MemoryModuleManifest.manifest)) {
             val validation = ModuleManifests.validate(module)
             assertTrue("${module.id}: ${validation.errors}", validation.ok)
         }
@@ -140,7 +140,7 @@ class ModuleManifestTest {
 
     @Test
     fun adapterExposesLegacyFunctionNames() {
-        // The LLM keeps calling get_time / memory_search after the migration.
+        // The LLM keeps calling get_time after the migration.
         val timeManifest = TimeModule().manifest
         val descriptor = ToolDescriptor(
             moduleId = timeManifest.id,
@@ -156,14 +156,6 @@ class ModuleManifestTest {
     }
 }
 
-/** Small holder so the test does not need a networked WeatherSkill instance. */
-private object WeatherModuleStub {
-    fun module(): ModuleManifest {
-        val weather = WeatherModule(dev.afina.core.skills.WeatherSkill())
-        return weather.manifest
-    }
-}
-
 private object MemoryModuleManifest {
     val manifest = ModuleManifest(
         id = "memory",
@@ -171,7 +163,7 @@ private object MemoryModuleManifest {
         version = "1.0.0",
         author = "Jarvis Core",
         description = "Личные факты",
-        type = "builtin",
+        type = "host",
         category = "memory",
         permissions = listOf("memory.personal.read", "memory.personal.write", "memory.personal.delete"),
         tools = listOf(ToolManifest("memory_search")),

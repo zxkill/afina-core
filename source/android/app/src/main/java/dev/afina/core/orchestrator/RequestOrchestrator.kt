@@ -325,7 +325,13 @@ class RequestOrchestrator(
         onClientTool: (suspend (deviceId: String, tool: String, args: JsonObject, timeoutMs: Long) -> JsonObject?)? = null,
     ): SkillOutcome {
         val skill = skills.get(routed.skillId ?: error("skill id missing"))
-            ?: throw SkillValidationException("Скилл не зарегистрирован: ${routed.skillId}")
+            ?: return SkillOutcome(when (routed.skillId) {
+                "weather" -> "Установите «Погоду» в разделе «Возможности → Каталог модулей»."
+                "memory" -> "Установите «Память» в разделе «Возможности → Каталог модулей»."
+                "dev.afina.email" -> "Установите «Почту» в разделе «Возможности → Каталог модулей»."
+                "shopping" -> "Список покупок пока не входит в доступные модули."
+                else -> "Эта команда сейчас недоступна."
+            })
         val t0 = System.nanoTime()
         events.publish(EventBus.SKILL_STARTED, mapOf("skill" to skill.metadata.id), persistent = false, requestId = request.requestId)
         val params = routed.params + mapOf("_intent" to routed.intent)

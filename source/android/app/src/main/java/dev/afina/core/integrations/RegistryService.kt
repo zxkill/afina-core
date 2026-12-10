@@ -1,5 +1,7 @@
 package dev.afina.core.integrations
 
+import android.content.Context
+import dev.afina.core.BuildConfig
 import dev.afina.core.model.CatalogModuleDto
 import dev.afina.core.model.CatalogResponse
 import dev.afina.core.model.InstallResponse
@@ -21,22 +23,27 @@ import java.security.MessageDigest
  * localhost) to avoid SSRF through the module catalog.
  */
 class RegistryService(
+    private val context: Context,
     private val store: CoreStore,
     private val installer: ModuleInstaller,
     private val runtime: ToolRuntime,
 ) {
     private val json = ModuleManifests.json
+    private val defaultRegistry =
+        "https://raw.githubusercontent.com/${BuildConfig.RELEASE_REPOSITORY}/main/modules/registry.json"
     @Volatile private var cache: Pair<Long, CatalogResponse>? = null
 
-    fun catalog(force: Boolean = false): CatalogResponse {
+    fun catalog(userId: String, force: Boolean = false): CatalogResponse {
         val cached = cache
         if (!force && cached != null && System.currentTimeMillis() - cached.first < 5 * 60_000) {
-            return cached.second
+            return cached.second.forUser(userId)
         }
-        val url = store.getSetting("integration_registry_url")?.takeIf { it.isNotBlank() }
-            ?: return CatalogResponse(updatedAt = "", modules = emptyList(), message = "Добавьте HTTPS-адрес реестра модулей.")
+        val url = store.getSetting("integration_registry_url")?.takeIf { it.isNotBlank() } ?: defaultRegistry
         val response = try {
             val root = fetchJson(url, 512 * 1024)
+                ?: (if (url == defaultRegistry) context.assets.open("registry.json").bufferedReader().use {
+                    json.parseToJsonElement(it.readText()).jsonObject
+                } else null)
                 ?: return CatalogResponse(
                     updatedAt = "",
                     modules = emptyList(),
@@ -55,12 +62,13 @@ class RegistryService(
                     permissions = (o["permissions"] as? JsonArray)
                         ?.mapNotNull { it.jsonPrimitive.contentOrNull }.orEmpty(),
                     official = o["official"]?.jsonPrimitive?.contentOrNull == "true",
-                    installed = runtime.module(id) != null,
+                    installed = false,
                     manifestUrl = o.string("manifestUrl").ifBlank { null },
                     packageUrl = o.string("packageUrl").ifBlank { null },
                     sha256 = o.string("sha256").ifBlank { null },
                     signature = o.string("signature").ifBlank { null },
                     minServerVersion = o.string("minServerVersion").ifBlank { null },
+                    repositoryUrl = o.string("repositoryUrl").ifBlank { null },
                 )
             }.orEmpty()
             CatalogResponse(
@@ -76,7 +84,18 @@ class RegistryService(
             )
         }
         cache = System.currentTimeMillis() to response
-        return response
+        return response.forUser(userId)
+    }
+
+    private fun CatalogResponse.forUser(userId: String) =
+        copy(modules = modules.map { it.copy(installed = runtime.isInstalledFor(userId, it.id)) })
+
+    fun installFromCatalog(userId: String, moduleId: String): InstallResponse {
+        val item = catalog(userId).modules.firstOrNull { it.id == moduleId }
+            ?: return InstallResponse(false, "Модуля нет в каталоге.")
+        val manifest = item.manifestUrl ?: return InstallResponse(false, "В каталоге отсутствует манифест.")
+        return installFromUrl(userId, manifest, item.packageUrl, item.sha256, item.signature, item.official,
+            expectedId = item.id, expectedVersion = item.version)
     }
 
     fun addRegistry(url: String): Boolean {
@@ -94,20 +113,20 @@ class RegistryService(
         sha256: String?,
         signature: String?,
         official: Boolean,
+        expectedId: String? = null,
+        expectedVersion: String? = null,
     ): InstallResponse {
         if (!isSafeUrl(manifestUrl)) {
             return InstallResponse(false, "manifestUrl должен быть публичным https-адресом.")
         }
-        val manifestJson = fetchText(manifestUrl, 256 * 1024)
+        val manifestBytes = fetchBytes(manifestUrl, 256 * 1024)
             ?: return InstallResponse(false, "Не удалось скачать манифест.")
         val packageBytes = if (!packageUrl.isNullOrBlank()) {
             if (!isSafeUrl(packageUrl)) return InstallResponse(false, "packageUrl должен быть публичным https-адресом.")
             val bytes = fetchBytes(packageUrl, 5 * 1024 * 1024)
                 ?: return InstallResponse(false, "Не удалось скачать пакет.")
             if (!sha256.isNullOrBlank()) {
-                val actual = MessageDigest.getInstance("SHA-256").digest(bytes)
-                    .joinToString("") { "%02x".format(it) }
-                if (!actual.equals(sha256, ignoreCase = true)) {
+                if (!shaMatches(bytes, sha256)) {
                     return InstallResponse(false, "SHA-256 пакета не совпадает.")
                 }
             }
@@ -116,9 +135,10 @@ class RegistryService(
         val result = if (packageBytes != null) {
             installer.installFromZip(packageBytes, official, signature, userId)
         } else {
-            val manifest = runCatching { ModuleManifests.parse(manifestJson) }.getOrNull()
-                ?: return InstallResponse(false, "Манифест не читается.")
-            installer.installFromManifest(manifest, null, official, signature, userId)
+            if (!sha256.isNullOrBlank() && !shaMatches(manifestBytes, sha256)) {
+                return InstallResponse(false, "SHA-256 манифеста не совпадает.")
+            }
+            installer.installFromManifest(manifestBytes, official, signature, userId, expectedId, expectedVersion)
         }
         return InstallResponse(
             installed = result.ok,
@@ -127,6 +147,10 @@ class RegistryService(
             signatureOk = result.signatureOk,
         )
     }
+
+    private fun shaMatches(bytes: ByteArray, expected: String): Boolean =
+        MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+            .equals(expected, ignoreCase = true)
 
     private fun fetchJson(url: String, limit: Int): JsonObject? {
         val text = fetchText(url, limit) ?: return null

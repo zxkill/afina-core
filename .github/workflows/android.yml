@@ -85,10 +85,15 @@ jobs:
       - name: Prepare release assets
         if: steps.existing.outputs.published != 'true'
         run: |
+          notes="docs/releases/$GITHUB_REF_NAME.md"
+          summary=''
+          if [ -f "$notes" ]; then
+            summary="$(cat "$notes")"
+          fi
           python scripts/make_release.py \
             --apk source/android/app/build/outputs/apk/release/app-release.apk \
             --build-tools "$ANDROID_HOME/build-tools/35.0.0" \
-            --repository "$GITHUB_REPOSITORY" --tag "$GITHUB_REF_NAME" --output dist
+            --repository "$GITHUB_REPOSITORY" --tag "$GITHUB_REF_NAME" --notes "$summary" --output dist
       - name: Publish APK and manifest
         if: steps.existing.outputs.published != 'true'
         env:
@@ -102,6 +107,12 @@ jobs:
             gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases --limit 1 --json tagName > "$RUNNER_TEMP/afina-releases.json"
             test "$(cat "$RUNNER_TEMP/afina-releases.json")" = '[]'
           fi
+          notes="docs/releases/$GITHUB_REF_NAME.md"
+          if [ -f "$notes" ]; then
+            release_notes=(--notes-file "$notes")
+          else
+            release_notes=(--generate-notes)
+          fi
           gh release create --repo "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" \
-            dist/*.apk dist/manifest.json --draft --verify-tag --title "Afina Core $GITHUB_REF_NAME" --generate-notes
+            dist/*.apk dist/manifest.json --draft --verify-tag --title "Afina Core $GITHUB_REF_NAME" "${release_notes[@]}"
           gh release edit --repo "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" --draft=false --latest

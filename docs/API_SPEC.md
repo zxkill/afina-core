@@ -33,7 +33,7 @@ Missing/duplicate/stale values → 409 `replay_protection` / `replay` / `stale_t
 ### GET /health
 
 ```json
-{"status":"ok","version":"CORE-003.8.0/3.8.0","apiVersion":"1",
+{"status":"ok","version":"CORE-000.1.0/0.1.0","apiVersion":"1",
  "serverId":"AB:CD:...","uptimeS":123,"speechReady":true,
  "database":"ok","tlsPort":8443,"httpLoopbackPort":8091}
 ```

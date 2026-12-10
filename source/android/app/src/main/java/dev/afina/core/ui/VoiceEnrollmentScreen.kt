@@ -3,7 +3,6 @@
 package dev.afina.core.ui
 
 import android.Manifest
-import android.content.Intent
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -17,7 +16,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import dev.afina.core.app.AssistantRuntime
-import dev.afina.core.app.AssistantService
 import dev.afina.core.app.LocalApi
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
@@ -32,34 +30,16 @@ fun VoiceEnrollmentScreen(runtime: AssistantRuntime, api: LocalApi, message: (St
     val captureSource = wakeAudioSource(runtime.settings.getEnum("wake_source"))
     val capture = remember(captureSource) { VoiceCapture(context, captureSource) }
 
-    fun stopWakeService() {
-        runCatching {
-            context.startService(
-                Intent(context, AssistantService::class.java)
-                    .setAction(AssistantService.ACTION_WAKE_STOP),
-            )
-        }
-    }
-
-    fun startWakeService() {
-        if (!runtime.settings.getBool("wake_enabled")) return
-        runCatching {
-            ContextCompat.startForegroundService(
-                context,
-                Intent(context, AssistantService::class.java)
-                    .setAction(AssistantService.ACTION_WAKE_START),
-            )
-        }
-    }
-
     // A second AudioRecord while wake is listening can be silenced by Android.
     // Stop wake for the whole voice screen so enrollment always gets real audio,
     // then restore it when the screen is left.
-    LaunchedEffect(Unit) { stopWakeService() }
     DisposableEffect(Unit) {
+        runtime.manualCaptureActive = true
+        context.stopWake()
         onDispose {
             capture.cancel()
-            startWakeService()
+            runtime.manualCaptureActive = false
+            context.syncWake()
         }
     }
     var consent by remember { mutableStateOf(false) }
