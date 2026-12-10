@@ -188,8 +188,8 @@ class TtsGateway(
         try {
             var engine = engineFor(engineId)
             var effectiveVoice = voice.takeIf { it.isNotBlank() }
-                ?: config.voice.takeIf { it.isNotBlank() }
-                ?: throw IllegalStateException("Голос TTS не настроен")
+                ?: config.voice.takeIf { engine.id == config.engine }
+                ?: ""
             if (engine.capabilities() == null) {
                 try {
                     engine.load(config.copy(engine = engine.id, voice = effectiveVoice, speed = speed))
@@ -205,6 +205,7 @@ class TtsGateway(
                     } else throw e
                 }
             }
+            effectiveVoice = effectiveVoice.ifBlank { engine.currentVoice() }
             val caps = engine.capabilities()
             val normalized = SpeechNormalizer.prepare(text, caps, config)
             if (normalized.isBlank()) throw IllegalArgumentException("Текст для синтеза пуст")
