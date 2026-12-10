@@ -62,9 +62,9 @@ screenshots.
 | ![Dashboard: time, status, battery and Afina readiness](docs/screenshots/en/01-dashboard.png) | ![Chat: a question and an LLM answer](docs/screenshots/en/02-chat.png) |
 | Time, status, battery and Afina ready for a command. | A normal question, a streamed answer and on-device speech. |
 
-| Capabilities | Module catalog |
+| Features | Module catalog |
 |---|---|
-| ![Capabilities: voice, models, modules and security](docs/screenshots/en/03-capabilities.png) | ![Module catalog: weather, memory and mail](docs/screenshots/en/05-modules.png) |
+| ![Features: voice, models, modules and security](docs/screenshots/en/03-capabilities.png) | ![Module catalog: weather, memory and mail](docs/screenshots/en/05-modules.png) |
 | Voice, models, module catalog, phone functions and access. | Weather, memory and mail install separately and update from the catalog. |
 
 | Voice activation | Speech and voice |
@@ -121,10 +121,10 @@ fingerprint and entering a one-time code.
    open on Wi-Fi during the first launch: speech models download automatically
    (about **0.5 GB**; reserve 1 GB of free space).
 5. Say “**Afina, what time is it**” or open
-   **Capabilities → Command check** and type a question.
+   **Features → Command test** and type a question.
 
 > **Note:** this is an early public release. You can export a backup in
-> **Capabilities → Security**, but moving from a debug build signed with a
+> **Features → Security**, but moving from a debug build signed with a
 > different key requires a clean install.
 
 ## First launch
@@ -137,7 +137,7 @@ fingerprint and entering a one-time code.
   Free.
 - **Voice activation** is enabled by default. After a reboot, open Afina once:
   Android only lets a visible app start the microphone service.
-- **Your provider** is added in **Capabilities → Language models**: pick a
+- **Your provider** is added in **Features → Language models**: pick a
   template or enter a base URL, model and key, then make it the default.
 
 ## Voice
@@ -166,7 +166,7 @@ returned by the API.
 
 **Built into the core:** time and date, battery, volume, flashlight, alarms and
 timers, calendar, contacts and Android settings. Calendar, contacts and
-flashlight permissions are granted in **Capabilities → Phone functions**.
+flashlight permissions are granted in **Features → Phone functions**.
 
 **From the catalog:**
 
@@ -263,13 +263,13 @@ licenses/            Third-party license texts
 - The first launch needs internet access to download speech models.
 - Free LLM gateways have limits and may be unavailable on some networks.
 - The Gmail module needs OAuth and access to a Google account.
-- The UI and most documentation are currently in Russian; the Russian README
-  is [README.md](README.md).
+- The interface is Russian and English; voice models and most detailed docs are
+  currently Russian. The Russian README is [README.md](README.md).
 
 ## Contributing
 
 Issues and pull requests are welcome. For a bug report, include the version
-from **Capabilities → Diagnostics**, the phone model and reproduction steps.
+from **Features → Diagnostics**, the phone model and reproduction steps.
 Never post PINs, tokens, keys or personal data. Run
 `:app:testDebugUnitTest` before opening a PR. Read
 [CONTRIBUTING.md](CONTRIBUTING.md); security reports go through
