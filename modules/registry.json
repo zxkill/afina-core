@@ -47,12 +47,12 @@
       "sha256": "4d6ad50b69dca972b9101accaeab67f69ae01352c9b53053aac3ab9c71315b2a",
       "signature": "jVrH+BEP6go+1Id7BncgV/P36083mNV1Ziulbsv3KJm2YAm0HqmoD9jcmceg7Rw94eEUhFAsKfkYOqvaXd5IDw==",
       "executable": {
-        "version": "0.2.1",
-        "minServerVersion": "0.5.1",
-        "manifestUrl": "https://github.com/zxkill/afina-module-memory/releases/download/v0.2.1/manifest.json",
-        "packageUrl": "https://github.com/zxkill/afina-module-memory/releases/download/v0.2.1/module.zip",
-        "sha256": "345e629bf2d5d6aaaf4cbd55c7a991babf4abc187aa2693c40cd41c74ecca9c0",
-        "signature": "nV+6fZ0e6jotsOLWfe50ncqzzToqy6wrjS9qK0WEzDuPOYAsQYNrgGEcpJysK2B/qs4OFtjvniIxCGfz6BwsAQ=="
+        "version": "0.2.2",
+        "minServerVersion": "0.6.0",
+        "manifestUrl": "https://github.com/zxkill/afina-module-memory/releases/download/v0.2.2/manifest.json",
+        "packageUrl": "https://github.com/zxkill/afina-module-memory/releases/download/v0.2.2/module.zip",
+        "sha256": "e930e3eb6e1672575af49f3e0dd2cc6c5112645bb9aeb3e6d86812e312bb9d84",
+        "signature": "/NKKN+X9gLWVFLyv/EJYLV40Jqsrf6aqWXV2xbT6l0Mawd2GaTerVYXZaVRgwBx+zFyA5Uxv6bIkiIFT3dEKDw=="
       }
     },
     {

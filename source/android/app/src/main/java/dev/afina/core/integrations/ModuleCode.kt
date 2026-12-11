@@ -22,7 +22,10 @@ interface ModuleFactory {
 
 class ModuleHost(
     val context: Context,
+    /** Deprecated escape hatch for modules released before SDK 2. Use [data]. */
+    @Deprecated("Use ModuleHost.data instead of the core store")
     val store: CoreStore,
+    val data: ModuleData,
     val permissionManager: PermissionManager,
     val oauth: OAuthService,
     val memoryRepository: MemoryRepository,

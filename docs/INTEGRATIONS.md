@@ -110,6 +110,24 @@ WidgetPayload.Card(
 `title`: панель показывает его в диалоге настроек. Изменяющие инструменты
 (`write`, `delete`, `send`, `optout` и т. п.) в каталог виджетов не попадают.
 
+## Данные модуля
+
+Для общих данных используйте `host.data`, а не `host.store`. `CoreStore`
+помечен deprecated и будет удалён после перехода установленных модулей.
+
+```kotlin
+val user = host.data.user(userId)
+val messages = host.data.recentMessages(conversationId, userId, 20)
+val session = host.data.sessionForConversation(conversationId)
+val model = host.data.setting("embedding_model")
+host.data.putSetting("last_run", System.currentTimeMillis().toString())
+val id = "item_" + host.data.random(12)
+```
+
+Собственные файлы, кеши и базы модуль держит в `host.storage(moduleId, userId)`.
+Значения из `ModuleData` не дают доступа к таблицам других модулей или к
+произвольным настройкам ядра.
+
 ## Сборка и выпуск модуля
 
 Соберите JAR интерфейсов из соответствующей версии ядра. В примере `MODULE_DIR` и `CORE_SDK` содержат абсолютные пути к репозиторию модуля и сгенерированному JAR.

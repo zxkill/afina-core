@@ -3,6 +3,13 @@
 Все заметные изменения Афины Core. Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версии соответствуют тегам GitHub Releases.
 
+## [0.6.0] — 2026-12-11
+
+- SDK `ModuleData`: пользователь, сообщения, сессия, настройки, ID.
+- Модуль памяти 0.2.2 больше не использует `CoreStore` напрямую.
+- `ModuleHost.store` помечен deprecated; `memoryRepository` пока сохранён.
+- Схема БД и API не изменились.
+
 ## [0.5.3] — 2026-12-11
 
 - Перемещение экранов дашборда стрелками в режиме редактирования.
@@ -123,6 +130,7 @@
 - Автоматическая загрузка речевых моделей, Silero TTS и GigaAM ASR.
 - TLS-сопряжение, локальный HTTPS-сервер и API для клиентов.
 
+[0.6.0]: https://github.com/zxkill/afina-core/releases/tag/v0.6.0
 [0.5.3]: https://github.com/zxkill/afina-core/releases/tag/v0.5.3
 [0.5.2]: https://github.com/zxkill/afina-core/releases/tag/v0.5.2
 [0.5.1]: https://github.com/zxkill/afina-core/releases/tag/v0.5.1
