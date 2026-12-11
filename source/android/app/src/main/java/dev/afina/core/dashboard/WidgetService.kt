@@ -57,7 +57,6 @@ class WidgetService(private val runtime: AssistantRuntime) {
         for (descriptor in allowed) {
             val manifest = descriptor.manifest
             if (manifest.type != "dex") continue
-            if (manifest.widgets.any { it.tool == descriptor.tool.name }) continue
             if (descriptor.tool.confirmation != "never") continue
             if (descriptor.sideEffects) continue
             if (!WidgetToolPolicy.isReadOnlyTool(descriptor.tool.name)) continue
@@ -75,6 +74,7 @@ class WidgetService(private val runtime: AssistantRuntime) {
                 toolName = descriptor.tool.name,
                 settingsSchema = descriptor.tool.args,
                 permissions = descriptor.permissions,
+                addable = manifest.widgets.none { it.tool == descriptor.tool.name },
             )
         }
         return out.distinctBy { it.key }

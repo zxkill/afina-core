@@ -238,7 +238,7 @@ fun DashboardWidgets(
 
     if (addOpen) {
         AddWidgetSheet(
-            available = available,
+            available = available.filter { it.addable },
             onDismiss = { addOpen = false },
             onAdd = { entry, size ->
                 val sid = selected

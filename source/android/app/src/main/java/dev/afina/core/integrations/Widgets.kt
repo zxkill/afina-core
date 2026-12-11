@@ -134,4 +134,9 @@ data class WidgetCatalogEntry(
     /** Manifest defaults, merged under the per-instance settings. */
     val defaultArgs: JsonObject = JsonObject(emptyMap()),
     val permissions: List<String> = emptyList(),
+    /**
+     * False for legacy tool entries that only keep already placed widgets
+     * working after the module moved the tool into a manifest widget.
+     */
+    val addable: Boolean = true,
 )
