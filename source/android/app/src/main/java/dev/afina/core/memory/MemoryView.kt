@@ -23,6 +23,20 @@ class MemoryView(
     fun insertItem(item: MemoryItem): String =
         module?.insertItem(item) ?: fallback.insertItem(item)
 
+    fun addSource(userId: String?, type: String, refId: String?): String =
+        module?.addSource(userId, type, refId) ?: fallback.addSource(userId, type, refId)
+
+    fun isTombstoned(userId: String, key: String, content: String): Boolean =
+        module?.isTombstoned(userId, key, content) ?: fallback.isTombstoned(userId, key, content)
+
+    fun upsertAttribute(attribute: ProfileAttribute) {
+        val target = module
+        if (target != null) target.upsertAttribute(attribute) else fallback.upsertAttribute(attribute)
+    }
+
+    fun upsertProject(project: ProjectItem): String =
+        module?.upsertProject(project) ?: fallback.upsertProject(project)
+
     fun deleteCascade(recordId: String, userId: String): Boolean =
         module?.deleteCascade(recordId, userId) ?: fallback.deleteCascade(recordId, userId)
 

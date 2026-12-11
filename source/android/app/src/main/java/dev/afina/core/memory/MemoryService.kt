@@ -17,7 +17,10 @@ import kotlinx.serialization.json.put
  * text session; voice recognition alone is never enough to poison personal
  * history. Conversation and message reads always check the owner.
  */
-class MemoryService(private val store: CoreStore) {
+class MemoryService(
+    private val store: CoreStore,
+    private val viewFor: (String) -> MemoryView,
+) {
 
     fun conversationId(request: CoreRequest): String? {
         val userId = request.effectiveUserId ?: return null
@@ -50,7 +53,7 @@ class MemoryService(private val store: CoreStore) {
      */
 
     fun export(userId: String): JsonObject {
-        val personal = store.listMemory("personal", userId, 500)
+        val personal = viewFor(userId).items("personal", userId, MemoryStatus.values().toSet(), 500)
         val shopping = store.listShopping("personal", userId, includeDone = true)
         val reminders = store.listTasks(userId, "reminder", activeOnly = false)
         return buildJsonObject {
@@ -59,8 +62,8 @@ class MemoryService(private val store: CoreStore) {
             put("personalMemory", buildJsonArray {
                 for (m in personal) add(buildJsonObject {
                     put("id", m.id); put("type", m.type); put("content", m.content)
-                    put("source", m.source); put("confidence", m.confidence)
-                    put("createdAt", m.createdAt); put("expiresAt", m.expiresAt)
+                    put("source", m.sourceId); put("confidence", m.confidence)
+                    put("createdAt", m.createdAt); put("expiresAt", m.validTo)
                 })
             })
             put("personalShopping", buildJsonArray {

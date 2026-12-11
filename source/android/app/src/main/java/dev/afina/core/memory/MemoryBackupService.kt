@@ -12,7 +12,7 @@ data class BackupResult(val bytes: ByteArray, val sha256: String, val counts: Ma
  * reminder/history data is exported: no auth tokens, PINs, API keys, speaker
  * templates or device secrets.
  */
-class MemoryBackupService(private val store: CoreStore, private val repo: MemoryRepository) {
+class MemoryBackupService(private val store: CoreStore, private val viewFor: (String) -> MemoryView) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; explicitNulls = false }
 
     fun exportUser(userId: String, password: String): BackupResult {
@@ -55,11 +55,13 @@ class MemoryBackupService(private val store: CoreStore, private val repo: Memory
         val users = if (kind == "system") emptyList() else listOfNotNull(userId?.let { store.getUser(it) })
         val memory = mutableListOf<MemoryItem>()
         for (u in users) {
-            memory += repo.listItems("personal", u.userId, MemoryStatus.values().toSet(), 100_000)
+            val view = viewFor(u.userId)
+            memory += view.items("personal", u.userId, MemoryStatus.values().toSet(), 100_000)
         }
         if (kind == "system") {
-            memory += repo.listItems("family", null, MemoryStatus.values().toSet(), 100_000)
-            memory += repo.listItems("assistant", null, MemoryStatus.values().toSet(), 100_000)
+            val shared = viewFor("")
+            memory += shared.items("family", null, MemoryStatus.values().toSet(), 100_000)
+            memory += shared.items("assistant", null, MemoryStatus.values().toSet(), 100_000)
         }
         val shopping = mutableListOf<JsonObject>()
         val reminders = mutableListOf<JsonObject>()
@@ -67,6 +69,7 @@ class MemoryBackupService(private val store: CoreStore, private val repo: Memory
         val projects = mutableListOf<JsonObject>()
         val conversations = mutableListOf<JsonObject>()
         for (u in users) {
+            val view = viewFor(u.userId)
             for (i in store.listShopping("personal", u.userId, includeDone = true)) {
                 shopping += buildJsonObject {
                     put("owner", u.userId); put("scope", i.scope); put("name", i.name)
@@ -79,14 +82,14 @@ class MemoryBackupService(private val store: CoreStore, private val repo: Memory
                     put("scheduledAt", t.scheduledAt); put("status", t.status)
                 }
             }
-            for (a in repo.listAttributes(u.userId)) {
+            for (a in view.attributes(u.userId)) {
                 profiles += buildJsonObject {
                     put("owner", u.userId); put("key", a.key); put("value", a.value)
                     put("type", a.valueType); put("confidence", a.confidence)
                     put("sourceRecordId", a.sourceRecordId); put("version", a.version)
                 }
             }
-            for (p in repo.listProjects(u.userId)) {
+            for (p in view.projects(u.userId)) {
                 projects += buildJsonObject {
                     put("owner", u.userId); put("name", p.name); put("description", p.description)
                     put("goal", p.goal); put("status", p.status)
@@ -141,15 +144,15 @@ class MemoryBackupService(private val store: CoreStore, private val repo: Memory
             val item = json.decodeFromJsonElement(MemoryItem.serializer(), el)
             val owner = if (item.space == "personal") (item.ownerUserId ?: actorId) else null
             if (!system && owner != actorId) return@forEach
+            val target = viewFor(owner ?: actorId)
             val copy = item.copy(
                 id = "mem_" + store.random(12),
                 ownerUserId = owner,
                 status = if (item.status == MemoryStatus.DELETED) MemoryStatus.DELETED else MemoryStatus.ACTIVE,
-                sourceId = item.sourceId ?: repo.addSource(owner, "portable_backup", null),
+                sourceId = item.sourceId ?: target.addSource(owner, "portable_backup", null),
             )
-            if (!repo.isTombstoned(owner ?: actorId, copy.recordKey, copy.content)) {
-                repo.insertItem(copy)
-                repo.index(copy.id, copy.content)
+            if (!target.isTombstoned(owner ?: actorId, copy.recordKey, copy.content)) {
+                target.insertItem(copy)
                 memories++
             }
         }
@@ -179,7 +182,7 @@ class MemoryBackupService(private val store: CoreStore, private val repo: Memory
             val o = el.jsonObject
             val owner = o["owner"]?.jsonPrimitive?.contentOrNull ?: actorId
             if (!system && owner != actorId) return@forEach
-            repo.upsertAttribute(ProfileAttribute(
+            viewFor(owner).upsertAttribute(ProfileAttribute(
                 id = "attr_" + store.random(12), userId = owner,
                 key = o["key"]?.jsonPrimitive?.content ?: return@forEach,
                 value = o["value"]?.jsonPrimitive?.content ?: "",
@@ -195,7 +198,7 @@ class MemoryBackupService(private val store: CoreStore, private val repo: Memory
             val owner = o["owner"]?.jsonPrimitive?.contentOrNull ?: actorId
             if (!system && owner != actorId) return@forEach
             val now = System.currentTimeMillis()
-            repo.upsertProject(ProjectItem(
+            viewFor(owner).upsertProject(ProjectItem(
                 id = "prj_" + store.random(12), userId = owner,
                 name = o["name"]?.jsonPrimitive?.content ?: return@forEach,
                 description = o["description"]?.jsonPrimitive?.content ?: "",

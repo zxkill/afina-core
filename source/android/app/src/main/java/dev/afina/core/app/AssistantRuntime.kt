@@ -64,11 +64,11 @@ class AssistantRuntime(val context: Context) {
     val auth = AuthService(store)
     val permissions = PermissionManager()
     val router = IntentRouter()
-    val memory = MemoryService(store)
+    val memory = MemoryService(store) { userId -> memoryView(userId) }
     val llm = LlmGateway(store, metrics)
     val memoryRepository = dev.afina.core.memory.MemoryRepository(context, store)
     val contextBuilder = dev.afina.core.memory.ContextBuilder(store, memoryRepository, ::memoryExtensionFor)
-    val memoryBackup = dev.afina.core.memory.MemoryBackupService(store, memoryRepository)
+    val memoryBackup = dev.afina.core.memory.MemoryBackupService(store) { userId -> memoryView(userId) }
     val speech = SpeechService(context, store, metrics)
     private val speechModels = dev.afina.core.setup.SpeechModels(context)
     val speechPreparation = speechModels.state
@@ -225,7 +225,7 @@ class AssistantRuntime(val context: Context) {
     val integrations = IntegrationService(store, toolRuntime, oauth)
     private val moduleHost = ModuleHost(
         context, dev.afina.core.integrations.CoreModuleData(store),
-        permissions, oauth, memoryRepository, events, metrics, llm, scope,
+        permissions, oauth, events, metrics, llm, scope,
         toolRuntime::isModuleEnabled,
     )
     val moduleInstaller = ModuleInstaller(
@@ -247,8 +247,10 @@ class AssistantRuntime(val context: Context) {
     private fun memoryExtensionFor(userId: String): MemoryExtension? =
         if (toolRuntime.isModuleEnabled(userId, "memory")) memoryExtension() else null
 
-    fun memoryView(userId: String): dev.afina.core.memory.MemoryView =
-        dev.afina.core.memory.MemoryView(memoryExtensionFor(userId), memoryRepository)
+    fun memoryView(userId: String): dev.afina.core.memory.MemoryView {
+        val extension = if (userId.isBlank()) memoryExtension() else memoryExtensionFor(userId)
+        return dev.afina.core.memory.MemoryView(extension, memoryRepository)
+    }
 
     init {
         tools.register(VolumeTool())

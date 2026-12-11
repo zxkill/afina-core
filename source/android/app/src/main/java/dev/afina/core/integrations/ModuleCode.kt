@@ -6,7 +6,6 @@ import dev.afina.core.events.EventBus
 import dev.afina.core.llm.LlmGateway
 import dev.afina.core.memory.MemoryCandidate
 import dev.afina.core.memory.MemoryItem
-import dev.afina.core.memory.MemoryRepository
 import dev.afina.core.memory.MemoryStatus
 import dev.afina.core.memory.ProfileAttribute
 import dev.afina.core.memory.ProjectItem
@@ -27,7 +26,6 @@ class ModuleHost(
     val data: ModuleData,
     val permissionManager: PermissionManager,
     val oauth: OAuthService,
-    val memoryRepository: MemoryRepository,
     val events: EventBus,
     val metrics: MetricsRegistry,
     val llm: LlmGateway,
@@ -130,6 +128,10 @@ interface MemoryExtension {
     // Repository contract for modules that set ownsRepository = true.
     fun item(id: String): MemoryItem? = null
     fun insertItem(item: MemoryItem): String = item.id
+    fun addSource(userId: String?, type: String, refId: String?): String = ""
+    fun isTombstoned(userId: String, key: String, content: String): Boolean = false
+    fun upsertAttribute(attribute: ProfileAttribute) = Unit
+    fun upsertProject(project: ProjectItem): String = project.id
     fun deleteCascade(recordId: String, userId: String): Boolean = false
     fun listItems(
         space: String,
