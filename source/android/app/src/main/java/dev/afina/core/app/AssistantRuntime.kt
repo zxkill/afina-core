@@ -55,6 +55,7 @@ class AssistantRuntime(val context: Context) {
     val apiVersion = "1"
     val startedAt = System.currentTimeMillis()
     val store = CoreStore(context)
+    val dashboard = dev.afina.core.dashboard.DashboardRepository(store)
     val settings = dev.afina.core.storage.SettingsRegistry(store)
     val metrics = MetricsRegistry()
     val traces = RequestTraceStore()
@@ -222,17 +223,23 @@ class AssistantRuntime(val context: Context) {
     val oauth = OAuthService(store)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val integrations = IntegrationService(store, toolRuntime, oauth)
+    private val moduleHost = ModuleHost(
+        context, store, permissions, oauth, memoryRepository, events, metrics, llm, scope,
+        toolRuntime::isModuleEnabled,
+    )
     val moduleInstaller = ModuleInstaller(
         store, toolRuntime, context.filesDir,
         officialKey = context.assets.open("public-key.txt").bufferedReader().use { it.readText().trim() },
-        loadCode = ModuleCodeLoader(ModuleHost(
-            context, store, permissions, oauth, memoryRepository, events, metrics, llm, scope,
-            toolRuntime::isModuleEnabled,
-        ))::load,
+        loadCode = ModuleCodeLoader(moduleHost)::load,
         serverVersion = { appVersion },
     )
     val registry = RegistryService(context, store, moduleInstaller, toolRuntime)
     val skills = SkillRegistry()
+
+    val widgets by lazy { dev.afina.core.dashboard.WidgetService(this) }
+
+    fun moduleStorage(moduleId: String, userId: String): dev.afina.core.integrations.ModuleStorage =
+        moduleHost.storage(moduleId, userId)
 
     fun weatherExtension(): WeatherExtension? = toolRuntime.module("weather")?.builtin as? WeatherExtension
     fun memoryExtension(): MemoryExtension? = toolRuntime.module("memory")?.builtin as? MemoryExtension

@@ -49,8 +49,7 @@ import dev.afina.core.model.IntegrationDto
 import dev.afina.core.model.ServerStage
 import dev.afina.core.model.ServerState
 import dev.afina.core.observability.RequestTrace
-import dev.afina.core.integrations.WeatherSnapshot
-import dev.afina.core.storage.TaskRecord
+
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -95,19 +94,10 @@ private data class DashSnapshot(
 
 private data class BatteryState(val percent: Int, val charging: Boolean)
 
-private data class ReminderSnapshot(
-    val taskId: String,
-    val text: String,
-    val at: Long,
-    val ownerUserId: String?,
-)
-
-private data class MailSnapshot(val name: String, val issue: String?, val authorized: Boolean)
-
 private enum class ScenePage(val title: String) {
     NOW("Сейчас"),
+    WIDGETS("Виджеты"),
     ACTIVITY("Активность"),
-    HOME("Дом"),
 }
 
 // ------------------------------------------------------------------ entry
@@ -121,12 +111,7 @@ fun DashboardScreen(
     val context = LocalContext.current
     val settings = runtime.settings
     var dash by remember { mutableStateOf(DashSnapshot()) }
-    var weather by remember { mutableStateOf<WeatherSnapshot?>(null) }
-    var weatherError by remember { mutableStateOf(false) }
-    var reminder by remember { mutableStateOf<ReminderSnapshot?>(null) }
-    var mail by remember { mutableStateOf<MailSnapshot?>(null) }
     var battery by remember { mutableStateOf(BatteryState(0, false)) }
-    var weatherRefresh by remember { mutableIntStateOf(0) }
     var shadeOpen by remember { mutableStateOf(false) }
     val wakeRequest by runtime.displayWakeRequest.collectAsState()
     val serverState by runtime.serverState.collectAsState()
@@ -157,33 +142,6 @@ fun DashboardScreen(
             delay(wait.toLong())
         }
     }
-    LaunchedEffect(Unit) {
-        while (true) {
-            reminder = withContext(Dispatchers.IO) { loadReminder(runtime) }
-            mail = withContext(Dispatchers.IO) { loadMail(runtime) }
-            delay(15_000)
-        }
-    }
-    LaunchedEffect(weatherRefresh, oled.mode) {
-        if (oled.mode == OledMode.NIGHT) return@LaunchedEffect
-        if (!runtime.toolRuntime.isModuleEnabled(runtime.adminUser()?.userId, "weather")) {
-            weather = null
-            weatherError = false
-            return@LaunchedEffect
-        }
-        weatherError = false
-        val result = runCatching { requireNotNull(runtime.weatherExtension()).snapshot("Магнитогорск") }
-        weather = result.getOrNull()
-        weatherError = result.isFailure
-        if (weatherRefresh > 0) return@LaunchedEffect
-        while (true) {
-            delay(settings.getInt("weather_refresh_min") * 60_000L)
-            val next = runCatching { requireNotNull(runtime.weatherExtension()).snapshot("Магнитогорск") }
-            weather = next.getOrNull()
-            weatherError = next.isFailure
-        }
-    }
-
     // Smooth the periodic anti-burn-in offset (small transform, 220 ms).
     // Continuous random jumps were removed from OledController; this makes the
     // remaining 60 s shift a short glide instead of a visible snap.
@@ -219,13 +177,8 @@ fun DashboardScreen(
                     oled = oled,
                     dash = dash,
                     state = serverState,
-                    weather = weather,
-                    weatherError = weatherError,
-                    reminder = reminder,
-                    mail = mail,
                     battery = battery,
                     onOpenPanel = onOpenPanel,
-                    onWeatherRefresh = { weatherRefresh++ },
                 )
                 OledMode.IDLE -> IdleScene(settings, oled, serverState)
                 OledMode.NIGHT -> NightScene(settings, oled, serverState)
@@ -279,13 +232,8 @@ private fun ActiveScene(
     oled: OledController,
     dash: DashSnapshot,
     state: ServerState,
-    weather: WeatherSnapshot?,
-    weatherError: Boolean,
-    reminder: ReminderSnapshot?,
-    mail: MailSnapshot?,
     battery: BatteryState,
     onOpenPanel: (String?, String?) -> Unit,
-    onWeatherRefresh: () -> Unit,
 ) {
     val pager = rememberPagerState(pageCount = { ScenePage.entries.size })
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -304,25 +252,11 @@ private fun ActiveScene(
                         wide = wide,
                         dash = dash,
                         state = state,
-                        weather = weather,
-                        weatherError = weatherError,
-                        reminder = reminder,
-                        mail = mail,
                         battery = battery,
                         onOpenPanel = onOpenPanel,
-                        onWeatherRefresh = onWeatherRefresh,
                     )
+                    ScenePage.WIDGETS -> WidgetsPage(runtime = runtime)
                     ScenePage.ACTIVITY -> ActivityPage(dash, state, onOpenPanel)
-                    ScenePage.HOME -> HomePage(
-                        state = state,
-                        weather = weather,
-                        weatherError = weatherError,
-                        reminder = reminder,
-                        mail = mail,
-                        dash = dash,
-                        onWeatherRefresh = onWeatherRefresh,
-                        onOpenPanel = onOpenPanel,
-                    )
                 }
             }
             PageDots(
@@ -340,13 +274,8 @@ private fun NowPage(
     wide: Boolean,
     dash: DashSnapshot,
     state: ServerState,
-    weather: WeatherSnapshot?,
-    weatherError: Boolean,
-    reminder: ReminderSnapshot?,
-    mail: MailSnapshot?,
     battery: BatteryState,
     onOpenPanel: (String?, String?) -> Unit,
-    onWeatherRefresh: () -> Unit,
 ) {
     val startListening = {
         if (!runtime.requestManualListen()) {
@@ -357,7 +286,6 @@ private fun NowPage(
         }
     }
     val interaction = remember { MutableInteractionSource() }
-    val cards = activeCards(state, reminder, mail, weather)
     if (wide) {
         Row(
             Modifier
@@ -400,14 +328,6 @@ private fun NowPage(
             ) {
                 Spacer(Modifier.height(8.dp))
                 DialogueCard(state, onOpenPanel)
-                cards.take(2).forEach { card ->
-                    when (card) {
-                        CardKind.REMINDER -> reminder?.let { ReminderCard(it, runtime, onOpenPanel) }
-                        CardKind.MAIL -> mail?.let { MailCard(it, onOpenPanel) }
-                        CardKind.WEATHER -> WeatherCard(weather, weatherError, onWeatherRefresh) { onOpenPanel(null, "display") }
-                        CardKind.ERROR -> ErrorCard(state, onOpenPanel)
-                    }
-                }
             }
         }
     } else {
@@ -427,36 +347,15 @@ private fun NowPage(
             )
             StageLine(state, onStop = { runtime.stopAnswer() }, onStartListen = startListening)
             DialogueCard(state, onOpenPanel)
-            cards.take(1).forEach { card ->
-                when (card) {
-                    CardKind.REMINDER -> reminder?.let { ReminderCard(it, runtime, onOpenPanel) }
-                    CardKind.MAIL -> mail?.let { MailCard(it, onOpenPanel) }
-                    CardKind.WEATHER -> WeatherCard(weather, weatherError, onWeatherRefresh) { onOpenPanel(null, "display") }
-                    CardKind.ERROR -> ErrorCard(state, onOpenPanel)
-                }
-            }
             Text(
-                if (battery.charging) "НА ЗАРЯДКЕ ${battery.percent}%" else "БАТАРЕЯ ${battery.percent}%",
+                if (battery.charging) "${AppLanguage.t("НА ЗАРЯДКЕ", "CHARGING")} ${battery.percent}%"
+                else "${AppLanguage.t("БАТАРЕЯ", "BATTERY")} ${battery.percent}%",
                 color = TextMuted,
                 fontSize = 10.sp,
                 letterSpacing = 1.sp,
             )
         }
     }
-}
-
-private enum class CardKind { REMINDER, MAIL, WEATHER, ERROR }
-
-private fun activeCards(
-    state: ServerState,
-    reminder: ReminderSnapshot?,
-    mail: MailSnapshot?,
-    weather: WeatherSnapshot?,
-): List<CardKind> = buildList {
-    if (state.stage == ServerStage.ERROR) add(CardKind.ERROR)
-    if (reminder != null) add(CardKind.REMINDER)
-    if (mail?.issue != null) add(CardKind.MAIL)
-    if (weather != null) add(CardKind.WEATHER)
 }
 
 // ------------------------------------------------------------------ activity
@@ -522,47 +421,17 @@ private fun ActivityList(traces: List<RequestTrace>, onOpenPanel: (String?, Stri
     }
 }
 
-// ------------------------------------------------------------------ home
+// ------------------------------------------------------------------ widgets
 
 @Composable
-private fun HomePage(
-    state: ServerState,
-    weather: WeatherSnapshot?,
-    weatherError: Boolean,
-    reminder: ReminderSnapshot?,
-    mail: MailSnapshot?,
-    dash: DashSnapshot,
-    onWeatherRefresh: () -> Unit,
-    onOpenPanel: (String?, String?) -> Unit,
-) {
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Spacer(Modifier.height(8.dp))
-        Text("ДОМ", color = TextMuted, fontSize = 11.sp, letterSpacing = 2.sp)
-        reminder?.let { ReminderCard(it, null, onOpenPanel) }
-        mail?.let { MailCard(it, onOpenPanel) }
-        if (weather != null || weatherError) {
-            WeatherCard(weather, weatherError, onWeatherRefresh) { onOpenPanel(null, "display") }
+private fun WidgetsPage(runtime: AssistantRuntime) {
+    val userId = runtime.adminUser()?.userId
+    if (userId.isNullOrBlank()) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text("Сначала создайте владельца", color = TextMuted, fontSize = 13.sp)
         }
-        HairlineCard(Modifier.fillMaxWidth()) {
-            SectionLabel("УСТРОЙСТВО")
-            Text(dash.version.ifBlank { "AFINA CORE" }, color = TextPrimary, fontSize = 14.sp, fontFamily = FontFamily.Monospace)
-            Text("${dash.address}:8443 · ${formatUptime(dash.uptimeS)}", color = TextMuted, fontSize = 11.sp)
-            Text(
-                "${AppLanguage.t("Состояние", "State")}: " +
-                    "${AppLanguage.translate(stageLabel(state.stage))} · " +
-                    "${AppLanguage.t("модель", "model")} ${AppLanguage.translate(llmLabel(dash.llmState))}",
-                color = TextMuted,
-                fontSize = 11.sp,
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = { onOpenPanel(null, null) }) { Text("Панель") }
-                TextButton(onClick = { onOpenPanel("journal", null) }) { Text("Журнал") }
-            }
-        }
-        Spacer(Modifier.height(8.dp))
+    } else {
+        DashboardWidgets(runtime, userId, Modifier.fillMaxSize())
     }
 }
 
@@ -661,98 +530,6 @@ private fun LevelBar(level: Float, color: Color, width: androidx.compose.ui.unit
                 .width(width * level.coerceIn(0f, 1f))
                 .background(color.copy(alpha = 0.85f), RoundedCornerShape(3.dp)),
         )
-    }
-}
-
-@Composable
-private fun ReminderCard(
-    reminder: ReminderSnapshot,
-    runtime: AssistantRuntime?,
-    onOpenPanel: (String?, String?) -> Unit,
-) {
-    HairlineCard(Modifier.fillMaxWidth(), onLongPress = { onOpenPanel(null, null) }) {
-        SectionLabel("НАПОМИНАНИЕ")
-        Text(reminder.text, color = TextPrimary, fontSize = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        Text(formatReminderTime(reminder.at), color = Amber, fontSize = 12.sp)
-        if (runtime != null) {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton(onClick = {
-                    runtime.store.markTaskDone(reminder.taskId)
-                }) { Text("Готово", color = Mint) }
-                TextButton(onClick = {
-                    val payload = runtime.store.listTasks(reminder.ownerUserId, "reminder")
-                        .firstOrNull { it.taskId == reminder.taskId }?.payload ?: "{}"
-                    runtime.store.cancelTask(reminder.taskId, reminder.ownerUserId)
-                    runtime.store.scheduleTask(
-                        reminder.ownerUserId, "reminder", payload, 3,
-                        System.currentTimeMillis() + 10 * 60_000,
-                        System.currentTimeMillis() + 70 * 60_000, 3,
-                    )
-                    runtime.scheduler.wake()
-                }) { Text("+10 мин", color = TextPrimary) }
-            }
-        }
-    }
-}
-
-@Composable
-private fun MailCard(mail: MailSnapshot, onOpenPanel: (String?, String?) -> Unit) {
-    HairlineCard(Modifier.fillMaxWidth(), onLongPress = { onOpenPanel(null, "integrations") }) {
-        SectionLabel("ПОЧТА")
-        Text(
-            mail.issue ?: if (mail.authorized) "Подключена" else "Не подключена",
-            color = if (mail.issue != null) Amber else Mint,
-            fontSize = 15.sp,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-        if (mail.issue != null) {
-            TextButton(onClick = { onOpenPanel(null, "integrations") }) { Text("Подключить", color = Mint) }
-        }
-    }
-}
-
-@Composable
-private fun ErrorCard(state: ServerState, onOpenPanel: (String?, String?) -> Unit) {
-    HairlineCard(Modifier.fillMaxWidth(), onLongPress = { onOpenPanel("journal", null) }) {
-        SectionLabel("ПРИЧИНА")
-        Text(errorText(state.errorCode), color = Coral, fontSize = 16.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
-        TextButton(onClick = { onOpenPanel("journal", null) }) { Text("Подробнее в Журнале", color = Mint) }
-    }
-}
-
-@Composable
-private fun WeatherCard(
-    weather: WeatherSnapshot?,
-    error: Boolean,
-    onRefresh: () -> Unit,
-    onLongPress: (() -> Unit)? = null,
-) {
-    HairlineCard(Modifier.fillMaxWidth(), onLongPress = onLongPress) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            SectionLabel("ПОГОДА", Modifier.weight(1f))
-            IconButton(onClick = onRefresh) { Icon(Icons.Default.Refresh, contentDescription = "Обновить", tint = TextMuted) }
-        }
-        if (weather == null) {
-            Text(if (error) "Нет данных" else "Загружаю…", color = if (error) Coral else TextMuted, fontSize = 20.sp)
-            Text(AppLanguage.t("Магнитогорск", "Magnitogorsk"), color = TextMuted, fontSize = 11.sp)
-        } else {
-            Row(verticalAlignment = Alignment.Bottom) {
-                Text("${weather.temperature}°", color = TextPrimary, fontSize = 34.sp, fontWeight = FontWeight.Light)
-                Spacer(Modifier.width(10.dp))
-                Column {
-                    Text(weather.condition.ifBlank { "—" }, color = TextPrimary, fontSize = 15.sp)
-                    Text("${AppLanguage.t("ощущается", "feels like")} ${weather.feelsLike ?: "—"}°", color = TextMuted, fontSize = 11.sp)
-                }
-            }
-            Text(
-                "${AppLanguage.t("Магнитогорск", "Magnitogorsk")} · ${weather.minToday ?: "—"}…${weather.maxToday ?: "—"}°",
-                color = TextMuted,
-                fontSize = 10.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
     }
 }
 
@@ -1096,30 +873,6 @@ private fun loadDash(runtime: AssistantRuntime): DashSnapshot {
     )
 }
 
-private fun loadReminder(runtime: AssistantRuntime): ReminderSnapshot? {
-    val now = System.currentTimeMillis()
-    val task: TaskRecord = runtime.store.listTasks(null, "reminder", activeOnly = true)
-        .filter { it.scheduledAt > now - 60_000 }
-        .minByOrNull { it.scheduledAt } ?: return null
-    val text = runCatching {
-        Json.parseToJsonElement(task.payload).jsonObject["text"]?.jsonPrimitive?.contentOrNull
-    }.getOrNull().orEmpty().ifBlank { "Напоминание" }
-    return ReminderSnapshot(task.taskId, text.take(160), task.scheduledAt, task.ownerUserId)
-}
-
-private fun loadMail(runtime: AssistantRuntime): MailSnapshot? {
-    val userId = runtime.adminUser()?.userId ?: return null
-    val module: IntegrationDto = runtime.integrations.list(userId)
-        .firstOrNull { it.category == "email" || it.id.contains("email", true) } ?: return null
-    val issue = when {
-        !module.enabled -> "Отключена"
-        module.oauthSupported && !module.authorized -> "Требуется вход в аккаунт"
-        !module.lastError.isNullOrBlank() -> module.lastError
-        else -> null
-    }
-    return MailSnapshot(module.name, issue, module.authorized)
-}
-
 private fun readBattery(context: android.content.Context): BatteryState {
     val bm = context.getSystemService(android.content.Context.BATTERY_SERVICE) as? android.os.BatteryManager
         ?: return BatteryState(0, false)
@@ -1208,11 +961,6 @@ private fun formatTimer(ms: Long): String {
     return if (h > 0) String.format(Locale.US, "%d:%02d:%02d", h, m, s)
     else String.format(Locale.US, "%02d:%02d", m, s)
 }
-
-private fun formatReminderTime(at: Long): String = runCatching {
-    LocalDateTime.ofInstant(Instant.ofEpochMilli(at), ZoneId.systemDefault())
-        .format(DateTimeFormatter.ofPattern("d MMM, HH:mm", AppLanguage.locale()))
-}.getOrDefault("—")
 
 // SettingsRegistry is aliased here only to keep the dashboard signature short;
 // all values still come from the real SettingsRegistry instance.

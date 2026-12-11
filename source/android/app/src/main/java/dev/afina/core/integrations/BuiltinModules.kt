@@ -35,7 +35,7 @@ private fun objectSchema(
 }
 
 /** Time and date. Same wording as the pre-module TimeSkill. */
-class TimeModule(private val now: () -> ZonedDateTime = { ZonedDateTime.now() }) : BuiltinModule {
+class TimeModule(private val now: () -> ZonedDateTime = { ZonedDateTime.now() }) : BuiltinModule, WidgetModule {
 
     override val manifest = ModuleManifest(
         id = "time",
@@ -52,6 +52,17 @@ class TimeModule(private val now: () -> ZonedDateTime = { ZonedDateTime.now() })
             "time.city" to "get_time",
             "date.today" to "get_date",
             "date.weekday" to "get_date",
+        ),
+        widgets = listOf(
+            WidgetManifest(
+                id = "time.current",
+                name = "Время",
+                description = "Текущее время и дата",
+                sizes = listOf("small", "medium"),
+                defaultSize = "small",
+                refreshSec = 60,
+                provider = true,
+            ),
         ),
         tools = listOf(
             ToolManifest(
@@ -108,6 +119,23 @@ class TimeModule(private val now: () -> ZonedDateTime = { ZonedDateTime.now() })
             else -> ToolCallResult.failure("unknown_tool", "Неизвестный инструмент времени.")
         }
     }
+
+    override fun widgetProvider(widgetId: String): WidgetProvider? =
+        if (widgetId != "time.current") null else WidgetProvider { context ->
+            val zone = try {
+                ZoneId.systemDefault()
+            } catch (_: Throwable) {
+                ZoneId.of("UTC")
+            }
+            val at = now().withZoneSameInstant(zone)
+            WidgetPayload.Card(
+                title = "Время",
+                value = TimeFormatting.time(at),
+                subtitle = "${TimeFormatting.weekday(at)}, ${TimeFormatting.date(at)}",
+                accent = WidgetAccent.MINT,
+                updatedAt = at.toInstant().toEpochMilli(),
+            )
+        }
 
     private fun zoneOf(context: ToolCallContext): ZoneId {
         val raw = context.args.stringArg("timezone")

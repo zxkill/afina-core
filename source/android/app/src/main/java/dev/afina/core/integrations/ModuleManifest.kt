@@ -31,6 +31,7 @@ data class ModuleManifest(
     val minServerVersion: String? = null,
     val permissions: List<String> = emptyList(),
     val tools: List<ToolManifest> = emptyList(),
+    val widgets: List<WidgetManifest> = emptyList(),
     val settings: JsonElement? = null,
     val auth: JsonElement? = null,
     val health: HealthSpec? = null,
@@ -86,6 +87,7 @@ object ModuleManifests {
     private val idPattern = Regex("^[a-z0-9][a-z0-9._-]{1,63}$")
     private val versionPattern = Regex("^\\d+\\.\\d+\\.\\d+(?:[-+][0-9A-Za-z.-]+)?$")
     private val toolPattern = Regex("^[a-z][a-z0-9_]*(?:\\.[a-z][a-z0-9_]*)?$")
+    private val widgetPattern = Regex("^[a-z][a-z0-9_]*(?:[.-][a-z][a-z0-9_]*)*$")
     private val scopePattern = Regex("^[a-z][a-z0-9_.*-]{1,48}$")
     private val allowedTypes = setOf("builtin", "http", "mcp", "device", "host", "dex")
     private val allowedConfirmations = setOf("never", "always", "sensitive")
@@ -117,8 +119,36 @@ object ModuleManifests {
         }
         if (m.category.isBlank()) warnings += "category_empty"
         if (m.description.isBlank()) warnings += "description_empty"
-        if (m.tools.isEmpty()) errors += "tools_required"
+        if (m.tools.isEmpty() && m.widgets.isEmpty()) errors += "tools_or_widgets_required"
         if (m.tools.map { it.name }.distinct().size != m.tools.size) errors += "duplicate_tool_name"
+        if (m.widgets.map { it.id }.distinct().size != m.widgets.size) errors += "duplicate_widget_id"
+        for (widget in m.widgets) {
+            if (!widgetPattern.matches(widget.id)) errors += "bad_widget_id:${widget.id}"
+            if (widget.name.isBlank()) errors += "widget_name_required:${widget.id}"
+            if (widget.sizes.isEmpty() || widget.sizes.any { !WidgetSize.valid(it) }) {
+                errors += "bad_widget_sizes:${widget.id}"
+            }
+            if (!WidgetSize.valid(widget.defaultSize) || widget.defaultSize !in widget.sizes) {
+                errors += "bad_widget_default_size:${widget.id}"
+            }
+            if (widget.refreshSec !in 30..86_400) errors += "bad_widget_refresh:${widget.id}"
+            if (widget.tool != null && m.tools.none { it.name == widget.tool }) {
+                errors += "widget_unknown_tool:${widget.id}:${widget.tool}"
+            }
+            if (widget.tool == null && !widget.provider) {
+                errors += "widget_source_missing:${widget.id}"
+            }
+            if (widget.provider && m.type != "dex" && m.type != "builtin") {
+                errors += "widget_provider_requires_code:${widget.id}"
+            }
+            val schema = widget.settings
+            if (schema != null && schema !is JsonObject) {
+                errors += "bad_widget_settings_schema:${widget.id}"
+            }
+        }
+        for (scope in m.widgets.flatMap { it.permissions }) {
+            if (!scopePattern.matches(scope)) errors += "bad_widget_permission:$scope"
+        }
         for (tool in m.tools) {
             if (!toolPattern.matches(tool.name)) errors += "bad_tool_name:${tool.name}"
             if (tool.confirmation !in allowedConfirmations) {

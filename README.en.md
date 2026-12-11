@@ -43,6 +43,8 @@ mail — are installed from a catalog separately from the core.
   one-time pairing codes, REST and WebSocket APIs for clients.
 - **Extends with modules.** Weather, memory and Gmail are downloaded as signed
   packages and update independently from Afina Core.
+- **Builds its dashboard from widgets.** Installed modules never take over the
+  screen automatically: add, remove, resize and reorder widgets in edit mode.
 - **Updates itself.** It checks GitHub Releases at startup and hourly,
   downloads the APK, verifies size, SHA-256 and signature, then opens the
   Android installer.

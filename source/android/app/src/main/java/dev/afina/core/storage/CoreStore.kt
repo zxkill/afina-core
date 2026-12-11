@@ -100,10 +100,10 @@ data class PendingConfirmation(
  * templates, LLM credentials) is encrypted with Android Keystore AES-GCM.
  * Tokens and PINs are stored as salted hashes only.
  */
-class CoreStore(context: Context) : SQLiteOpenHelper(context, "core.db", null, 7) {
+class CoreStore(context: Context) : SQLiteOpenHelper(context, "core.db", null, 8) {
     companion object {
         const val DB_NAME = "core.db"
-        const val SCHEMA_VERSION = 7
+        const val SCHEMA_VERSION = 8
     }
 
     private val appContext = context.applicationContext
@@ -139,6 +139,7 @@ class CoreStore(context: Context) : SQLiteOpenHelper(context, "core.db", null, 7
         createV5Tables(db)
         createV6Tables(db)
         createV7Tables(db)
+        createV8Tables(db)
         addDeviceRuntimeColumns(db)
         db.execSQL("CREATE INDEX idx_memory_space ON memory_records(space_id, owner_user_id, status)")
         db.execSQL("CREATE INDEX idx_auth_expiry ON auth_tokens(expires_at, revoked)")
@@ -168,6 +169,7 @@ class CoreStore(context: Context) : SQLiteOpenHelper(context, "core.db", null, 7
         if (oldVersion < 5) migrateToV5(db)
         if (oldVersion < 6) migrateToV6(db)
         if (oldVersion < 7) migrateToV7(db)
+        if (oldVersion < 8) migrateToV8(db)
         try { db.execSQL("UPDATE schema_version SET version=$SCHEMA_VERSION") } catch (_: Throwable) {}
         try { db.execSQL("PRAGMA user_version=$SCHEMA_VERSION") } catch (_: Throwable) {}
     }
@@ -432,6 +434,23 @@ class CoreStore(context: Context) : SQLiteOpenHelper(context, "core.db", null, 7
             createV7Tables(db)
         } catch (e: Throwable) {
             android.util.Log.e("CoreStore", "v7 migration failed", e)
+            throw e
+        }
+    }
+
+    /** CORE-004: editable dashboard screens and widget instances. */
+    private fun createV8Tables(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS dashboard_screens(user_id TEXT NOT NULL, screen_id TEXT NOT NULL, name TEXT NOT NULL, position INTEGER NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY(user_id, screen_id))")
+        db.execSQL("CREATE TABLE IF NOT EXISTS dashboard_widgets(instance_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, screen_id TEXT NOT NULL, kind TEXT NOT NULL, module_id TEXT, widget_id TEXT, tool_name TEXT, size TEXT NOT NULL, position INTEGER NOT NULL, settings_json TEXT, created_at INTEGER NOT NULL)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_dashboard_screens_user ON dashboard_screens(user_id, position)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_dashboard_widgets_screen ON dashboard_widgets(user_id, screen_id, position)")
+    }
+
+    private fun migrateToV8(db: SQLiteDatabase) {
+        try {
+            createV8Tables(db)
+        } catch (e: Throwable) {
+            android.util.Log.e("CoreStore", "v8 migration failed", e)
             throw e
         }
     }
@@ -1532,6 +1551,117 @@ class CoreStore(context: Context) : SQLiteOpenHelper(context, "core.db", null, 7
         } finally { c.close() }
     }
 
+    // ------------------------------------------------------------- dashboard
+
+    fun listDashboardScreens(userId: String): List<DashboardScreenRow> {
+        val c = readableDatabase.rawQuery(
+            "SELECT screen_id,name,position FROM dashboard_screens WHERE user_id=? ORDER BY position,screen_id",
+            arrayOf(userId),
+        )
+        val out = mutableListOf<DashboardScreenRow>()
+        while (c.moveToNext()) out += DashboardScreenRow(c.getString(0), c.getString(1), c.getInt(2))
+        c.close()
+        return out
+    }
+
+    fun insertDashboardScreen(userId: String, screenId: String, name: String, position: Int) {
+        writableDatabase.insertOrThrow("dashboard_screens", null, ContentValues().apply {
+            put("user_id", userId); put("screen_id", screenId); put("name", name)
+            put("position", position); put("created_at", System.currentTimeMillis())
+        })
+    }
+
+    fun renameDashboardScreen(userId: String, screenId: String, name: String) {
+        writableDatabase.update("dashboard_screens", ContentValues().apply { put("name", name) },
+            "user_id=? AND screen_id=?", arrayOf(userId, screenId))
+    }
+
+    fun deleteDashboardScreen(userId: String, screenId: String) {
+        writableDatabase.beginTransaction()
+        try {
+            writableDatabase.delete("dashboard_widgets", "user_id=? AND screen_id=?", arrayOf(userId, screenId))
+            writableDatabase.delete("dashboard_screens", "user_id=? AND screen_id=?", arrayOf(userId, screenId))
+            writableDatabase.setTransactionSuccessful()
+        } finally {
+            writableDatabase.endTransaction()
+        }
+    }
+
+    fun listDashboardWidgets(userId: String, screenId: String): List<DashboardWidgetRow> {
+        val c = readableDatabase.rawQuery(
+            "SELECT instance_id,screen_id,kind,module_id,widget_id,tool_name,size,position,settings_json " +
+                "FROM dashboard_widgets WHERE user_id=? AND screen_id=? ORDER BY position,instance_id",
+            arrayOf(userId, screenId),
+        )
+        val out = mutableListOf<DashboardWidgetRow>()
+        while (c.moveToNext()) out += DashboardWidgetRow(
+            c.getString(0), c.getString(1), c.getString(2), if (c.isNull(3)) null else c.getString(3),
+            if (c.isNull(4)) null else c.getString(4), if (c.isNull(5)) null else c.getString(5),
+            c.getString(6), c.getInt(7), if (c.isNull(8)) "{}" else c.getString(8),
+        )
+        c.close()
+        return out
+    }
+
+    fun insertDashboardWidget(
+        userId: String, screenId: String, kind: String, moduleId: String?, widgetId: String?,
+        toolName: String?, size: String, settingsJson: String,
+    ): DashboardWidgetRow {
+        val position = nextDashboardPosition(userId, screenId)
+        val row = DashboardWidgetRow(
+            "dash_" + random(12), screenId, kind, moduleId, widgetId, toolName, size, position, settingsJson,
+        )
+        writableDatabase.insertOrThrow("dashboard_widgets", null, ContentValues().apply {
+            put("instance_id", row.instanceId); put("user_id", userId); put("screen_id", screenId)
+            put("kind", kind); put("module_id", moduleId); put("widget_id", widgetId)
+            put("tool_name", toolName); put("size", size); put("position", position)
+            put("settings_json", settingsJson); put("created_at", System.currentTimeMillis())
+        })
+        return row
+    }
+
+    fun updateDashboardWidgetSize(userId: String, instanceId: String, size: String) {
+        writableDatabase.update("dashboard_widgets", ContentValues().apply { put("size", size) },
+            "user_id=? AND instance_id=?", arrayOf(userId, instanceId))
+    }
+
+    fun updateDashboardWidgetSettings(userId: String, instanceId: String, settingsJson: String) {
+        writableDatabase.update("dashboard_widgets", ContentValues().apply { put("settings_json", settingsJson) },
+            "user_id=? AND instance_id=?", arrayOf(userId, instanceId))
+    }
+
+    fun moveDashboardWidget(userId: String, screenId: String, instanceId: String, delta: Int): Boolean {
+        val rows = listDashboardWidgets(userId, screenId).toMutableList()
+        val index = rows.indexOfFirst { it.instanceId == instanceId }
+        val target = index + delta
+        if (index < 0 || target !in rows.indices) return false
+        val item = rows.removeAt(index)
+        rows.add(target, item)
+        writableDatabase.beginTransaction()
+        try {
+            rows.forEachIndexed { position, row ->
+                writableDatabase.update("dashboard_widgets", ContentValues().apply { put("position", position) },
+                    "user_id=? AND instance_id=?", arrayOf(userId, row.instanceId))
+            }
+            writableDatabase.setTransactionSuccessful()
+        } finally {
+            writableDatabase.endTransaction()
+        }
+        return true
+    }
+
+    fun deleteDashboardWidget(userId: String, instanceId: String) {
+        writableDatabase.delete("dashboard_widgets", "user_id=? AND instance_id=?", arrayOf(userId, instanceId))
+    }
+
+    private fun nextDashboardPosition(userId: String, screenId: String): Int {
+        val c = readableDatabase.rawQuery(
+            "SELECT COALESCE(MAX(position),-1)+1 FROM dashboard_widgets WHERE user_id=? AND screen_id=?",
+            arrayOf(userId, screenId),
+        )
+        return try { if (c.moveToFirst()) c.getInt(0) else 0 } finally { c.close() }
+    }
+
     // ---------------------------------------------------------- nonces/settings
 
     fun acceptNonce(deviceId: String, nonce: String, timestampMs: Long, maxAgeMs: Long = 120_000): Boolean {
@@ -1650,3 +1780,21 @@ class CoreStore(context: Context) : SQLiteOpenHelper(context, "core.db", null, 7
         return FloatArray(b.size / 4) { bb.float }
     }
 }
+
+data class DashboardScreenRow(
+    val screenId: String,
+    val name: String,
+    val position: Int,
+)
+
+data class DashboardWidgetRow(
+    val instanceId: String,
+    val screenId: String,
+    val kind: String,
+    val moduleId: String?,
+    val widgetId: String?,
+    val toolName: String?,
+    val size: String,
+    val position: Int,
+    val settingsJson: String,
+)

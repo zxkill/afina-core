@@ -1,0 +1,291 @@
+package dev.afina.core.dashboard
+
+import dev.afina.core.app.AssistantRuntime
+import dev.afina.core.integrations.WidgetAccent
+import dev.afina.core.integrations.WidgetCatalogEntry
+import dev.afina.core.integrations.WidgetContext
+import dev.afina.core.integrations.WidgetManifest
+import dev.afina.core.integrations.WidgetModule
+import dev.afina.core.integrations.WidgetPayload
+import dev.afina.core.integrations.WidgetSize
+import dev.afina.core.model.AuthLevel
+import dev.afina.core.model.AuthenticatedPrincipal
+import dev.afina.core.model.Role
+import dev.afina.core.setup.UpdateState
+import dev.afina.core.storage.DashboardWidgetRow
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import java.util.UUID
+
+data class RenderedWidget(
+    val payload: WidgetPayload,
+    val refreshSec: Int,
+)
+
+/**
+ * Bridges generic widget manifests to the tool runtime. It never contains
+ * weather, mail or memory logic: module widgets are either declared in a
+ * manifest with a tool or implemented by the module through [WidgetModule].
+ */
+class WidgetService(private val runtime: AssistantRuntime) {
+
+    fun available(userId: String): List<WidgetCatalogEntry> {
+        val out = mutableListOf<WidgetCatalogEntry>()
+        out += CORE_WIDGETS
+        val modules = runtime.toolRuntime.modules().filter { module ->
+            runtime.toolRuntime.isInstalledFor(userId, module.manifest.id) &&
+                runtime.toolRuntime.isModuleEnabled(userId, module.manifest.id)
+        }
+        for (module in modules) {
+            val manifest = module.manifest
+            for (widget in manifest.widgets) {
+                out += catalogEntry(manifest.id, manifest.name, widget)
+            }
+            if (manifest.type != "dex") continue
+            val declaredTools = manifest.widgets.mapNotNull { it.tool }.toSet()
+            for (descriptor in module.tools) {
+                if (descriptor.tool.name in declaredTools) continue
+                if (descriptor.tool.confirmation != "never") continue
+                if (descriptor.sideEffects) continue
+                val scopes = descriptor.tool.permissions
+                if (scopes.any { it.contains("write") || it.contains("delete") || it.contains("control") }) continue
+                out += WidgetCatalogEntry(
+                    key = "tool:${manifest.id}:${descriptor.tool.name}",
+                    kind = "tool",
+                    title = manifest.name,
+                    subtitle = descriptor.tool.description.ifBlank { descriptor.tool.name },
+                    moduleId = manifest.id,
+                    toolName = descriptor.tool.name,
+                    settingsSchema = descriptor.tool.args,
+                    permissions = descriptor.permissions,
+                )
+            }
+        }
+        return out.distinctBy { it.key }
+    }
+
+    private fun catalogEntry(moduleId: String, moduleName: String, widget: WidgetManifest): WidgetCatalogEntry {
+        val sizes = widget.sizes.mapNotNull { runCatching { WidgetSize.valueOf(it.uppercase()) }.getOrNull() }
+            .ifEmpty { WidgetSize.entries.toList() }
+        val manifest = runtime.toolRuntime.module(moduleId)?.manifest
+        val tool = widget.tool?.let { name -> manifest?.tools?.firstOrNull { it.name == name } }
+        return WidgetCatalogEntry(
+            key = "widget:$moduleId:${widget.id}",
+            kind = if (widget.provider) "provider" else "manifest",
+            title = widget.name.ifBlank { moduleName },
+            subtitle = widget.description,
+            moduleId = moduleId,
+            widgetId = widget.id,
+            toolName = widget.tool,
+            sizes = sizes,
+            defaultSize = WidgetSize.from(widget.defaultSize),
+            refreshSec = widget.refreshSec,
+            settingsSchema = widget.settings ?: tool?.args,
+            permissions = widget.permissions,
+        )
+    }
+
+    suspend fun render(userId: String, row: DashboardWidgetRow): RenderedWidget = withContext(Dispatchers.IO) {
+        val entry = findEntry(userId, row)
+            ?: return@withContext RenderedWidget(
+                WidgetPayload.Error("Виджет недоступен: модуль отключён или удалён."), 60,
+            )
+        try {
+            when (row.kind) {
+                "core" -> renderCore(userId, row)
+                "provider", "manifest" -> renderManifest(userId, row, entry)
+                else -> renderTool(userId, row, entry)
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            RenderedWidget(WidgetPayload.Error(e.message ?: "Ошибка виджета"), entry.refreshSec)
+        }
+    }
+
+    private fun findEntry(userId: String, row: DashboardWidgetRow): WidgetCatalogEntry? =
+        available(userId).firstOrNull { entry ->
+            when (row.kind) {
+                "core" -> entry.kind == "core" && entry.widgetId == row.widgetId
+                "provider", "manifest" -> entry.kind == row.kind &&
+                    entry.moduleId == row.moduleId && entry.widgetId == row.widgetId
+                else -> entry.kind == "tool" && entry.moduleId == row.moduleId && entry.toolName == row.toolName
+            }
+        }
+
+    private suspend fun renderCore(userId: String, row: DashboardWidgetRow): RenderedWidget {
+        val payload = when (row.widgetId) {
+            "core.status" -> {
+                val devices = runtime.store.listDevices().size
+                val queue = runtime.store.listTasks(null, null, activeOnly = true).size
+                WidgetPayload.Card(
+                    title = "Сервер",
+                    value = if (queue == 0) "OK" else "$queue",
+                    subtitle = "Версия ${runtime.version}",
+                    lines = listOf("Устройства: $devices", "Очередь: $queue"),
+                    accent = if (queue == 0) WidgetAccent.MINT else WidgetAccent.AMBER,
+                    updatedAt = System.currentTimeMillis(),
+                )
+            }
+            "core.updates" -> updateWidget()
+            "core.reminders" -> reminderWidget(userId)
+            else -> WidgetPayload.Empty("Виджет не найден")
+        }
+        return RenderedWidget(payload, 60)
+    }
+
+    private fun updateWidget(): WidgetPayload.Card = when (val state = runtime.updates.state.value) {
+        is UpdateState.Available -> WidgetPayload.Card(
+            "Обновления", value = "v${state.release.versionName}",
+            subtitle = "Доступно обновление", accent = WidgetAccent.BLUE,
+        )
+        is UpdateState.Downloading -> WidgetPayload.Card(
+            "Обновления", value = "${state.percent}%", subtitle = "Скачивание",
+            progress = state.percent / 100f, accent = WidgetAccent.BLUE,
+        )
+        is UpdateState.Ready -> WidgetPayload.Card(
+            "Обновления", value = "v${state.release.versionName}",
+            subtitle = "Готово к установке", accent = WidgetAccent.MINT,
+        )
+        is UpdateState.Failed -> WidgetPayload.Card(
+            "Обновления", value = "!", subtitle = state.detail.take(80), accent = WidgetAccent.CORAL,
+        )
+        UpdateState.Current, UpdateState.NoRelease -> WidgetPayload.Card(
+            "Обновления", value = "OK", subtitle = "Установлена последняя версия",
+            accent = WidgetAccent.MINT,
+        )
+        else -> WidgetPayload.Card("Обновления", value = "…", subtitle = "Проверка")
+    }
+
+    private fun reminderWidget(userId: String): WidgetPayload {
+        val task = runtime.store.listTasks(userId, "reminder", activeOnly = true).firstOrNull()
+            ?: return WidgetPayload.Empty("Напоминаний нет")
+        val text = runCatching {
+            Json.parseToJsonElement(task.payload).jsonObject["text"]?.jsonPrimitive?.contentOrNull
+        }.getOrNull().orEmpty()
+        return WidgetPayload.Card(
+            "Напоминание",
+            value = formatTime(task.scheduledAt),
+            subtitle = text.take(100),
+            accent = WidgetAccent.AMBER,
+        )
+    }
+
+    private suspend fun renderManifest(
+        userId: String,
+        row: DashboardWidgetRow,
+        entry: WidgetCatalogEntry,
+    ): RenderedWidget {
+        val module = entry.moduleId?.let { runtime.toolRuntime.module(it) }
+            ?: return RenderedWidget(WidgetPayload.Error("Модуль не найден"), 60)
+        val widgetModule = module.builtin as? WidgetModule
+        if (widgetModule != null && row.kind == "provider") {
+            val provider = widgetModule.widgetProvider(entry.widgetId.orEmpty())
+                ?: return RenderedWidget(WidgetPayload.Error("Модуль не предоставил виджет"), entry.refreshSec)
+            val payload = withTimeout(15_000) {
+                provider.render(
+                    WidgetContext(
+                        moduleId = module.manifest.id,
+                        widgetId = entry.widgetId.orEmpty(),
+                        instanceId = row.instanceId,
+                        userId = userId,
+                        size = WidgetSize.from(row.size),
+                        settings = parseObject(row.settingsJson),
+                        moduleSettings = runtime.store.getUserIntegration(userId, module.manifest.id)
+                            ?.settingsJson?.let { parseObject(it) } ?: JsonObject(emptyMap()),
+                        secrets = runtime.store.loadIntegrationSecrets(userId, module.manifest.id)
+                            ?.let { parseObject(it) } ?: JsonObject(emptyMap()),
+                        locale = dev.afina.core.i18n.AppLanguage.value.code,
+                        storage = runtime.moduleStorage(module.manifest.id, userId),
+                    ),
+                )
+            }
+            return RenderedWidget(payload, entry.refreshSec)
+        }
+        return renderTool(userId, row, entry)
+    }
+
+    private suspend fun renderTool(
+        userId: String,
+        row: DashboardWidgetRow,
+        entry: WidgetCatalogEntry,
+    ): RenderedWidget {
+        val moduleId = entry.moduleId ?: return RenderedWidget(WidgetPayload.Error("Нет модуля"), 60)
+        val toolName = entry.toolName ?: return RenderedWidget(WidgetPayload.Error("Нет инструмента"), 60)
+        val args = parseObject(row.settingsJson)
+        val result = runtime.toolRuntime.execute(
+            principal = principal(userId),
+            toolId = "$moduleId:$toolName",
+            args = args,
+            requestId = "widget_" + UUID.randomUUID(),
+            request = null,
+            sessionId = null,
+            intent = null,
+            confirmed = false,
+            cloudTarget = false,
+        )
+        val payload = if (!result.ok) {
+            WidgetPayload.Error(result.text.ifBlank { result.errorCode ?: "Ошибка инструмента" })
+        } else {
+            val lines = result.text.lines().map { it.trim() }.filter { it.isNotBlank() }.take(6)
+            WidgetPayload.Card(
+                title = entry.title,
+                lines = lines,
+                accent = WidgetAccent.NEUTRAL,
+                updatedAt = System.currentTimeMillis(),
+            )
+        }
+        return RenderedWidget(payload, entry.refreshSec)
+    }
+
+    private fun principal(userId: String): AuthenticatedPrincipal {
+        val user = runtime.store.listUsers().firstOrNull { it.userId == userId }
+        return AuthenticatedPrincipal(
+            deviceId = "dashboard",
+            userId = userId,
+            role = user?.role ?: Role.USER,
+            authLevel = AuthLevel.USER,
+            tokenKind = "dashboard",
+            tokenExpiresAt = Long.MAX_VALUE,
+        )
+    }
+
+    private fun parseObject(raw: String?): JsonObject =
+        raw?.takeIf { it.isNotBlank() }?.let {
+            runCatching { dev.afina.core.integrations.ModuleManifests.json.parseToJsonElement(it) as JsonObject }
+                .getOrNull()
+        } ?: JsonObject(emptyMap())
+
+    private fun formatTime(at: Long): String =
+        java.text.SimpleDateFormat("d MMM, HH:mm", dev.afina.core.i18n.AppLanguage.locale())
+            .format(java.util.Date(at))
+
+    companion object {
+        private val CORE_WIDGETS = listOf(
+            WidgetCatalogEntry(
+                key = "core:status", kind = "core", title = "Сервер",
+                subtitle = "Версия, устройства, очередь", widgetId = "core.status",
+                sizes = listOf(WidgetSize.SMALL, WidgetSize.MEDIUM), defaultSize = WidgetSize.MEDIUM,
+                refreshSec = 60,
+            ),
+            WidgetCatalogEntry(
+                key = "core:updates", kind = "core", title = "Обновления",
+                subtitle = "Проверка GitHub Releases", widgetId = "core.updates",
+                sizes = listOf(WidgetSize.SMALL, WidgetSize.MEDIUM), defaultSize = WidgetSize.SMALL,
+                refreshSec = 3600,
+            ),
+            WidgetCatalogEntry(
+                key = "core:reminders", kind = "core", title = "Напоминания",
+                subtitle = "Ближайшее активное напоминание", widgetId = "core.reminders",
+                sizes = listOf(WidgetSize.SMALL, WidgetSize.MEDIUM), defaultSize = WidgetSize.SMALL,
+                refreshSec = 60,
+            ),
+        )
+    }
+}

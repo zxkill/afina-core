@@ -80,6 +80,23 @@ class ModuleManifestTest {
     }
 
     @Test
+    fun builtinTimeWidgetIsValid() {
+        val manifest = TimeModule().manifest
+        assertEquals(1, manifest.widgets.size)
+        assertTrue(ModuleManifests.validate(manifest).ok)
+    }
+
+    @Test
+    fun widgetNeedsToolOrProvider() {
+        val bad = TimeModule().manifest.copy(
+            widgets = listOf(
+                WidgetManifest(id = "bad.widget", name = "Bad", tool = null, provider = false),
+            ),
+        )
+        assertTrue(ModuleManifests.validate(bad).errors.any { it.startsWith("widget_source_missing") })
+    }
+
+    @Test
     fun riskFollowsPermissions() {
         assertEquals(dev.afina.core.model.Risk.LOW, ModuleManifests.riskOf(TimeModule().manifest))
         assertEquals(dev.afina.core.model.Risk.MEDIUM, ModuleManifests.riskOf(MemoryModuleManifest.manifest))

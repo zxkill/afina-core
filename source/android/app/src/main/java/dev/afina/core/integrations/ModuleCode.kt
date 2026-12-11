@@ -12,6 +12,7 @@ import dev.afina.core.observability.MetricsRegistry
 import dev.afina.core.security.PermissionManager
 import dev.afina.core.storage.CoreStore
 import kotlinx.coroutines.CoroutineScope
+import java.io.File
 import java.nio.ByteBuffer
 
 /** Module SDK v1, available only to packages signed with Afina's catalog key. */
@@ -30,7 +31,55 @@ class ModuleHost(
     val llm: LlmGateway,
     val scope: CoroutineScope,
     val isEnabled: (userId: String, moduleId: String) -> Boolean,
-)
+) {
+    /**
+     * Namespaced storage for one module and one user. Values never enter the
+     * core settings or another module's directory. Modules should keep their
+     * own database/cache under [ModuleStorage.file].
+     */
+    fun storage(moduleId: String, userId: String): ModuleStorage =
+        FileModuleStorage(java.io.File(context.filesDir, "module-data/$moduleId/$userId"))
+
+    private class FileModuleStorage(private val root: java.io.File) : ModuleStorage {
+        private val values = java.io.File(root, "values")
+
+        private fun keyFile(key: String): java.io.File {
+            val digest = java.security.MessageDigest.getInstance("SHA-256")
+                .digest(key.toByteArray(Charsets.UTF_8))
+                .joinToString("") { "%02x".format(it) }
+            return java.io.File(values, "$digest.txt")
+        }
+
+        override fun getString(key: String): String? = runCatching {
+            keyFile(key).takeIf { it.isFile }?.readText(Charsets.UTF_8)
+        }.getOrNull()
+
+        override fun putString(key: String, value: String) {
+            values.mkdirs()
+            val target = keyFile(key)
+            val tmp = java.io.File.createTempFile("value-", ".tmp", values)
+            try {
+                tmp.writeText(value, Charsets.UTF_8)
+                if (!tmp.renameTo(target)) {
+                    tmp.copyTo(target, overwrite = true)
+                    tmp.delete()
+                }
+            } finally {
+                tmp.delete()
+            }
+        }
+
+        override fun remove(key: String) {
+            keyFile(key).delete()
+        }
+
+        override fun file(name: String): java.io.File {
+            val clean = name.replace('\\', '/').trimStart('/')
+            require(clean.isNotBlank() && !clean.contains("..")) { "bad module file name" }
+            return java.io.File(root, clean).also { it.parentFile?.mkdirs() }
+        }
+    }
+}
 
 interface ModuleLifecycle {
     fun start()
