@@ -112,8 +112,8 @@ WidgetPayload.Card(
 
 ## Данные модуля
 
-Для общих данных используйте `host.data`, а не `host.store`. `CoreStore`
-помечен deprecated и будет удалён после перехода установленных модулей.
+Для общих данных используйте `host.data`. `host.store` удалён из SDK в
+Афине Core 0.6.1: модуль больше не может читать произвольные таблицы ядра.
 
 ```kotlin
 val user = host.data.user(userId)

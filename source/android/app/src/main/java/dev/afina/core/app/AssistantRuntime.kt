@@ -224,7 +224,7 @@ class AssistantRuntime(val context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val integrations = IntegrationService(store, toolRuntime, oauth)
     private val moduleHost = ModuleHost(
-        context, store, dev.afina.core.integrations.CoreModuleData(store),
+        context, dev.afina.core.integrations.CoreModuleData(store),
         permissions, oauth, memoryRepository, events, metrics, llm, scope,
         toolRuntime::isModuleEnabled,
     )

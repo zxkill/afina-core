@@ -10,7 +10,6 @@ import dev.afina.core.memory.MemoryRepository
 import dev.afina.core.memory.RetrievedMemory
 import dev.afina.core.observability.MetricsRegistry
 import dev.afina.core.security.PermissionManager
-import dev.afina.core.storage.CoreStore
 import kotlinx.coroutines.CoroutineScope
 import java.io.File
 import java.nio.ByteBuffer
@@ -22,9 +21,6 @@ interface ModuleFactory {
 
 class ModuleHost(
     val context: Context,
-    /** Deprecated escape hatch for modules released before SDK 2. Use [data]. */
-    @Deprecated("Use ModuleHost.data instead of the core store")
-    val store: CoreStore,
     val data: ModuleData,
     val permissionManager: PermissionManager,
     val oauth: OAuthService,
