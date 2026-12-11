@@ -47,28 +47,33 @@ class WidgetService(private val runtime: AssistantRuntime) {
             for (widget in manifest.widgets) {
                 out += catalogEntry(manifest.id, manifest.name, widget)
             }
+        }
+        // Only tools the signed-in user may actually run become widgets, and
+        // only if their metadata reads like a query. A widget refreshes on its
+        // own; it must never be a disguised write action.
+        val allowed = runtime.toolRuntime.available(principal(userId), userId, "dashboard")
+        for (descriptor in allowed) {
+            val manifest = descriptor.manifest
             if (manifest.type != "dex") continue
-            val declaredTools = manifest.widgets.mapNotNull { it.tool }.toSet()
-            for (descriptor in module.tools) {
-                if (descriptor.tool.name in declaredTools) continue
-                if (descriptor.tool.confirmation != "never") continue
-                if (descriptor.sideEffects) continue
-                val scopes = descriptor.tool.permissions
-                if (scopes.any { it.contains("write") || it.contains("delete") || it.contains("control") }) continue
-                val required = (descriptor.tool.args as? JsonObject)
-                    ?.get("required") as? kotlinx.serialization.json.JsonArray
-                if (!required.isNullOrEmpty()) continue
-                out += WidgetCatalogEntry(
-                    key = "tool:${manifest.id}:${descriptor.tool.name}",
-                    kind = "tool",
-                    title = manifest.name,
-                    subtitle = descriptor.tool.description.ifBlank { descriptor.tool.name },
-                    moduleId = manifest.id,
-                    toolName = descriptor.tool.name,
-                    settingsSchema = descriptor.tool.args,
-                    permissions = descriptor.permissions,
-                )
-            }
+            if (manifest.widgets.any { it.tool == descriptor.tool.name }) continue
+            if (descriptor.tool.confirmation != "never") continue
+            if (descriptor.sideEffects) continue
+            if (!isReadOnlyToolName(descriptor.tool.name)) continue
+            val scopes = descriptor.tool.permissions
+            if (scopes.any { it.contains("write") || it.contains("delete") || it.contains("control") }) continue
+            val required = (descriptor.tool.args as? JsonObject)
+                ?.get("required") as? kotlinx.serialization.json.JsonArray
+            if (!required.isNullOrEmpty()) continue
+            out += WidgetCatalogEntry(
+                key = "tool:${manifest.id}:${descriptor.tool.name}",
+                kind = "tool",
+                title = descriptor.tool.description.ifBlank { descriptor.tool.name },
+                subtitle = manifest.name,
+                moduleId = manifest.id,
+                toolName = descriptor.tool.name,
+                settingsSchema = descriptor.tool.args,
+                permissions = descriptor.permissions,
+            )
         }
         return out.distinctBy { it.key }
     }
@@ -284,7 +289,28 @@ class WidgetService(private val runtime: AssistantRuntime) {
         java.text.SimpleDateFormat("d MMM, HH:mm", dev.afina.core.i18n.AppLanguage.locale())
             .format(java.util.Date(at))
 
+    /**
+     * Tool widgets refresh on their own, so the core only picks tools whose
+     * names read like queries. Older manifests do not always flag writes, and
+     * a periodic card must never mutate state without the user asking.
+     */
+    private fun isReadOnlyToolName(name: String): Boolean {
+        val action = name.substringAfterLast('.').lowercase()
+        return action.split(Regex("[^a-z0-9]+")).none { it in MUTATING_WORDS }
+    }
+
     companion object {
+        private val MUTATING_WORDS = setOf(
+            "write", "save", "create", "add", "update", "upsert", "set", "edit",
+            "delete", "remove", "forget", "optout", "clear", "reset",
+            "send", "post", "put", "patch", "reply", "forward", "draft",
+            "disable", "enable", "start", "stop", "run", "execute", "cancel",
+            "move", "rename", "mark", "trash", "untrash", "restore", "dismiss",
+            "install", "uninstall", "trigger", "toggle", "apply", "commit",
+            "push", "sync", "upload", "invoke", "schedule", "approve", "reject",
+            "accept", "decline", "confirm", "grant", "revoke", "import", "export",
+        )
+
         private val CORE_WIDGETS = listOf(
             WidgetCatalogEntry(
                 key = "core:status", kind = "core", title = "Сервер",

@@ -3,6 +3,13 @@
 Все заметные изменения Афины Core. Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версии соответствуют тегам GitHub Releases.
 
+## [0.4.2] — 2026-12-11
+
+- Каталог виджетов учитывает права пользователя и не предлагает отключённые инструменты.
+- Tool-виджеты ограничены запросами: изменяющие глаголы (`write`, `delete`, `optout`, …) отсекаются.
+- Понятные названия и подписи размеров, переустановка модуля из каталога.
+- Схема БД и API не изменились.
+
 ## [0.4.1] — 2026-12-11
 
 - Дашборд использует текущего пользователя, а не первого администратора.
@@ -74,6 +81,7 @@
 - Автоматическая загрузка речевых моделей, Silero TTS и GigaAM ASR.
 - TLS-сопряжение, локальный HTTPS-сервер и API для клиентов.
 
+[0.4.2]: https://github.com/zxkill/afina-core/releases/tag/v0.4.2
 [0.4.1]: https://github.com/zxkill/afina-core/releases/tag/v0.4.1
 [0.4.0]: https://github.com/zxkill/afina-core/releases/tag/v0.4.0
 [0.3.2]: https://github.com/zxkill/afina-core/releases/tag/v0.3.2

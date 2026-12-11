@@ -421,6 +421,12 @@ private fun EditAction(label: String, onClick: () -> Unit) {
     ) { Text(label, fontSize = 12.sp, color = WMuted) }
 }
 
+private fun sizeLabel(size: WidgetSize): String = when (size) {
+    WidgetSize.SMALL -> AppLanguage.t("Малый", "Small")
+    WidgetSize.MEDIUM -> AppLanguage.t("Средний", "Medium")
+    WidgetSize.LARGE -> AppLanguage.t("Большой", "Large")
+}
+
 @Composable
 private fun AddWidgetSheet(
     available: List<WidgetCatalogEntry>,
@@ -464,7 +470,7 @@ private fun AddWidgetSheet(
                                     onClick = { onAdd(entry, size) },
                                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
                                     modifier = Modifier.height(30.dp),
-                                ) { Text(size.id, fontSize = 10.sp) }
+                                ) { Text(sizeLabel(size), fontSize = 10.sp) }
                             }
                         }
                     }
