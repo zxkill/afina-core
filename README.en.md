@@ -61,7 +61,7 @@ screenshots.
 
 | Dashboard | Talking to Afina |
 |---|---|
-| ![Dashboard: time, status, battery and Afina readiness](docs/screenshots/en/01-dashboard.png) | ![Chat: a question and an LLM answer](docs/screenshots/en/02-chat.png) |
+| ![Dashboard: server, weather and time widgets](docs/screenshots/en/01-dashboard.png) | ![Chat: a question and an LLM answer](docs/screenshots/en/02-chat.png) |
 | Time, status, battery and Afina ready for a command. | A normal question, a streamed answer and on-device speech. |
 
 | Features | Module catalog |
