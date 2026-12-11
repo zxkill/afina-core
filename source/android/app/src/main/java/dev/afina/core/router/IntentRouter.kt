@@ -10,6 +10,13 @@ import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
+data class ModuleTrigger(
+    val moduleId: String,
+    val intent: String,
+    val phrases: List<String>,
+    val params: Map<String, String> = emptyMap(),
+)
+
 object RussianText {
     fun normalize(raw: String): String = raw.lowercase(Locale("ru", "RU"))
         .replace('ё', 'е')
@@ -29,6 +36,10 @@ object RussianText {
 }
 
 class IntentRouter(private val clock: () -> Long = { System.currentTimeMillis() }) {
+    @Volatile var moduleTriggers: List<ModuleTrigger> = emptyList()
+
+    fun updateTriggers(triggers: List<ModuleTrigger>) { moduleTriggers = triggers }
+
 
     private val cityZones = linkedMapOf(
         "москв" to "Europe/Moscow", "лондон" to "Europe/London", "париж" to "Europe/Paris",
@@ -82,6 +93,12 @@ class IntentRouter(private val clock: () -> Long = { System.currentTimeMillis() 
         candidates += diagnosticsCandidates(text)
         candidates += smalltalkCandidates(text)
         candidates += memoryCandidates(text)
+
+        for (trigger in moduleTriggers) {
+            if (trigger.phrases.any { it.isNotBlank() && text.contains(RussianText.normalize(it)) }) {
+                candidates += RoutedIntent(trigger.intent, trigger.moduleId, 0.9f, trigger.params, trigger.intent)
+            }
+        }
 
         val local = candidates.filter { it.confidence >= 0.55f }.sortedByDescending { it.confidence }
         val top = local.firstOrNull()

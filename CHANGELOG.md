@@ -3,6 +3,13 @@
 Все заметные изменения Афины Core. Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версии соответствуют тегам GitHub Releases.
 
+## [0.6.12] — 2026-12-12
+
+- Manifest triggers and module-driven voice routing.
+- Weather 0.2.2, memory 0.4.6, mail 0.2.2.
+- Core has no shopping/reminder/memory domain tables, routes or services.
+- First architecture release; no legacy data migration.
+
 ## [0.6.11] — 2026-12-11
 
 - `MemoryRepository` и fallback удалены; память только через extension.

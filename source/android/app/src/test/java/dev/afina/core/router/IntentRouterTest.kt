@@ -29,6 +29,16 @@ class IntentRouterTest {
         assertEquals("date.weekday", router.route("какой сегодня день").intent)
     }
 
+    @Test fun manifestTriggersRouteToModule() {
+        val triggerRouter = IntentRouter()
+        triggerRouter.updateTriggers(listOf(
+            ModuleTrigger("weather", "weather.now", listOf("погода", "прогноз")),
+        ))
+        val weather = triggerRouter.route("Какая сегодня погода?")
+        assertEquals("weather.now", weather.intent)
+        assertEquals("weather", weather.skillId)
+    }
+
     @Test fun deviceCommandsRouteToAndroidModule() {
         val alarm = router.route("поставь будильник на 7:30")
         assertEquals("alarm.set", alarm.intent)

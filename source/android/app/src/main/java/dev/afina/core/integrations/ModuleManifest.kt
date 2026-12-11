@@ -38,12 +38,21 @@ data class ModuleManifest(
     val endpoints: EndpointSpec? = null,
     /** Routed intent id -> tool name. */
     val intents: Map<String, String> = emptyMap(),
+    /** Manifest-declared voice triggers; no domain routing lives in the core. */
+    val triggers: List<TriggerManifest> = emptyList(),
     val official: Boolean = false,
     /** Optional modules can start disabled until the user enables them. */
     val defaultEnabled: Boolean = true,
     val sdkVersion: Int? = null,
     val entryPoint: String? = null,
     val dexSha256: String? = null,
+)
+
+@Serializable
+data class TriggerManifest(
+    val intent: String,
+    val phrases: List<String> = emptyList(),
+    val params: Map<String, String> = emptyMap(),
 )
 
 @Serializable
@@ -189,6 +198,15 @@ object ModuleManifests {
         }
         if (m.intents.values.any { name -> m.tools.none { it.name == name } }) {
             errors += "intent_points_to_unknown_tool"
+        }
+        for (trigger in m.triggers) {
+            if (trigger.intent !in m.intents) errors += "trigger_unknown_intent:${trigger.intent}"
+            if (trigger.phrases.isEmpty() || trigger.phrases.any { it.isBlank() || it.length > 120 }) {
+                errors += "trigger_phrases_invalid:${trigger.intent}"
+            }
+        }
+        if (m.triggers.map { it.intent }.distinct().size != m.triggers.size) {
+            errors += "duplicate_trigger_intent"
         }
         return ManifestValidation(errors.distinct(), warnings.distinct())
     }

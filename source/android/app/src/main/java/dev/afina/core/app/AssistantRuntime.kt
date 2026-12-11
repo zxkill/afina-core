@@ -530,6 +530,11 @@ class AssistantRuntime(val context: Context) {
         val modules = toolRuntime.modules()
         tools.replaceModuleTools(toolRuntime.toolAdapters())
         skills.replaceModuleSkills(modules.filter { it.manifest.intents.isNotEmpty() }.map { ModuleSkill(it, toolRuntime) })
+        router.updateTriggers(modules.flatMap { module ->
+            module.manifest.triggers.map {
+                dev.afina.core.router.ModuleTrigger(module.manifest.id, it.intent, it.phrases, it.params)
+            }
+        })
         ModuleRegistryHolder.update(modules.map { it.manifest })
     }
 
