@@ -22,7 +22,7 @@ class PermissionManager {
         return when (resource.type) {
             "public" -> allow("public_resource")
 
-            "personal_memory", "shopping_personal", "reminder", "personal_profile" -> {
+            "personal_memory", "personal_profile" -> {
                 if (principal.role == Role.GUEST) return deny("guest_no_personal_data")
                 val owner = resource.ownerUserId ?: principal.userId ?: return deny("no_owner")
                 if (principal.userId == null) return deny("user_required")
@@ -39,7 +39,7 @@ class PermissionManager {
                 allow("owner")
             }
 
-            "family_memory", "shopping_family" -> {
+            "family_memory" -> {
                 if (principal.role == Role.GUEST) return deny("guest_no_family_data")
                 if (principal.userId == null) return deny("user_required")
                 if (principal.authLevel == AuthLevel.DEVICE) return deny("user_authentication_required")

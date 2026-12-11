@@ -77,8 +77,6 @@ class IntentRouter(private val clock: () -> Long = { System.currentTimeMillis() 
         candidates += timeCandidates(text, zone)
         candidates += dateCandidates(text)
         candidates += calcCandidate(text)
-        candidates += shoppingCandidates(text, zone)
-        candidates += reminderCandidates(text, zone)
         candidates += volumeCandidates(text)
         candidates += deviceCandidates(text, zone)
         candidates += diagnosticsCandidates(text)
@@ -90,7 +88,7 @@ class IntentRouter(private val clock: () -> Long = { System.currentTimeMillis() 
         val second = local.getOrNull(1)
 
         // State-changing commands need high confidence and no competing intent.
-        val stateChanging = top?.skillId in setOf("shopping", "reminder", "volume", "android-device")
+        val stateChanging = top?.skillId in setOf("volume", "android-device")
         if (top != null) {
             val conflict = second != null && second.intent != top.intent &&
                 (top.confidence - second.confidence) < 0.15f
@@ -207,103 +205,6 @@ class IntentRouter(private val clock: () -> Long = { System.currentTimeMillis() 
         return emptyList()
     }
 
-    private fun shoppingCandidates(t: String, zone: ZoneId): List<RoutedIntent> {
-        val out = mutableListOf<RoutedIntent>()
-        if (t.contains("напоминани") && !t.contains("покупк")) return out
-        if (!rx("(покупк|список|списке|списка|куп(и|ил|ила|ить|лю|лен)|магазин|отметь|готов)").containsMatchIn(t)) return out
-        val scope = when {
-            rx("(семейн|общ|наш)").containsMatchIn(t) -> "family"
-            rx("(личн|мой|мои|мое|моем)").containsMatchIn(t) -> "personal"
-            else -> "auto"
-        }
-
-        rx("(?:добавь|положи|запиши|внеси|купи)\\s+(?:в\\s+)?(?:(?:семейн\\w*|общ\\w*|наш\\w*|личн\\w*|мой|мои)\\s+список\\s+покупок\\s+|список\\s+покупок\\s+)?(.+)")
-            .find(t)?.let { m ->
-                var item = m.groupValues[1]
-                item = item.replace(rx("^(в|во)\\s+магазине\\s+"), "")
-                    .replace(rx("^магазине\\s+"), "")
-                    .replace(rx("^(в|во)\\s+"), "")
-                    .replace(rx("\\s+в\\s+(семейн\\w*|общ\\w*|наш\\w*|личн\\w*|мой|мои)?\\s*список покупок.*$"), "")
-                    .replace(rx("\\s+пожалуйста.*$"), "")
-                    .trim(' ', '.', ',', '!')
-                if (item.isNotBlank() && !item.contains("список покупок") && item.length <= 120 &&
-                    !rx("^(что|покажи|очисти|удали|отметь)").containsMatchIn(item)
-                ) {
-                    out += RoutedIntent("shopping.add", "shopping", 0.9f,
-                        mapOf("action" to "add", "scope" to scope, "item" to item), "shopping_add")
-                }
-            }
-
-        if (rx("(что|покажи|какие|скажи)\\s+(у нас|у меня)?\\s*(в|во)?\\s*(семейн\\w*|общ\\w*|наш\\w*|личн\\w*|мой|мои)?\\s*(списке|список|покупк)|(что\\s+нужно\\s+купить)").containsMatchIn(t) ||
-            rx("^список покупок$").containsMatchIn(t)
-        ) {
-            out += RoutedIntent("shopping.list", "shopping", 0.9f,
-                mapOf("action" to "list", "scope" to scope), "shopping_list")
-        }
-
-        rx("(?:отметь|отметить)\\s+(.+?)\\s+(?:как\\s+)?(?:куплен\\w*|готов\\w*|выполнен\\w*)").find(t)?.let {
-            out += RoutedIntent("shopping.check", "shopping", 0.9f,
-                mapOf("action" to "check", "scope" to scope, "item" to it.groupValues[1].trim()), "shopping_check")
-        }
-        rx("(?:я\\s+)?(?:купил|купила|приобрел|приобрела)\\s+(.+)").find(t)?.let {
-            val item = it.groupValues[1]
-                .replace(rx("\\s+в\\s+(семейн\\w*|общ\\w*|наш\\w*|личн\\w*|мой|мои)?\\s*список.*$"), "")
-                .replace(rx("\\s+(уже|сегодня|в магазине).*$"), "")
-                .trim()
-            if (item.isNotBlank() && !item.contains("список")) {
-                out += RoutedIntent("shopping.check", "shopping", 0.86f,
-                    mapOf("action" to "check", "scope" to scope, "item" to item), "shopping_bought")
-            }
-        }
-        rx("^(.+?)\\s+уже\\s+(?:куплен\\w*|приобретен\\w*)").find(t)?.let {
-            val item = it.groupValues[1].trim().removePrefix("отметь ").removePrefix("я ").trim()
-            if (item.isNotBlank() && !item.contains("список")) {
-                out += RoutedIntent("shopping.check", "shopping", 0.86f,
-                    mapOf("action" to "check", "scope" to scope, "item" to item), "shopping_already_bought")
-            }
-        }
-        rx("(?:удали|убери|вычеркни)\\s+(.+?)\\s+из\\s+(?:семейн\\w*|общ\\w*|личн\\w*|моего|мое|мой)?\\s*списк\\w*\\s*покупок").find(t)?.let {
-            out += RoutedIntent("shopping.delete", "shopping", 0.93f,
-                mapOf("action" to "delete", "scope" to scope, "item" to it.groupValues[1].trim()), "shopping_delete")
-        }
-        if (rx("(очисти|сотри|удали)\\s+(семейн\\w*|общ\\w*|личн\\w*|мой|мои)?\\s*список покупок").containsMatchIn(t)) {
-            out += RoutedIntent("shopping.clear", "shopping", 0.9f,
-                mapOf("action" to "clear", "scope" to scope), "shopping_clear")
-        }
-        return out
-    }
-
-    private fun reminderCandidates(t: String, zone: ZoneId): List<RoutedIntent> {
-        val out = mutableListOf<RoutedIntent>()
-        if (rx("^(напомни|напомнить|напоминание)|(?:^|\\s)поставь\\s+напоминание").containsMatchIn(t)) {
-            val parsed = parseReminderTime(t, zone)
-            val body = parsed?.second ?: t
-            var what = body
-                .replace(rx("^(напомни|напомнить|напоминание)\\s*"), "")
-                .replace(rx("^поставь\\s+(напоминание|напомни)\\s*"), "")
-                .replace(rx("^(мне|пожалуйста|что|чтобы)\\s+"), "")
-                .replace(rx("\\s+(пожалуйста|мне)$"), "")
-                .replace(rx("\\s+"), " ")
-                .trim(' ', '.', ',', '!')
-            if (what.startsWith("в ")) what = what.substring(2)
-            if (what.length > 200) what = what.take(200)
-            val params = mutableMapOf("action" to "add", "text" to what, "original" to t)
-            if (parsed != null) {
-                params["dueAt"] = parsed.first.toString()
-                params["atEpochMs"] = parsed.first.toString()
-            }
-            out += RoutedIntent("reminder.add", "android-device", 0.93f, params, "reminder_add")
-        }
-        if (rx("(какие|покажи|список|мои)\\s+(у меня\\s+)?(есть\\s+)?напоминани|что\\s+(мне\\s+)?напомина").containsMatchIn(t)) {
-            out += RoutedIntent("reminder.list", "android-device", 0.93f, emptyMap(), "reminder_list")
-        }
-        if (rx("(отмени|удали|убери)\\s+(напоминание|напоминания)").containsMatchIn(t)) {
-            out += RoutedIntent("reminder.cancel", "android-device", 0.93f, emptyMap(), "reminder_cancel")
-        }
-        return out
-    }
-
-    /** Returns dueAt millis and text with the time phrase removed. */
     fun parseReminderTime(t: String, zone: ZoneId): Pair<Long, String>? {
         val now = ZonedDateTime.now(zone).withNano(0)
         val lower = RussianNumberWords.replace(t)
@@ -596,7 +497,7 @@ class IntentRouter(private val clock: () -> Long = { System.currentTimeMillis() 
     }
 
     private fun explicitToolRequest(t: String): Boolean =
-        rx("(инструмент|tool|device_status|get_time|get_date|calculator|калькулятор|посчитай|вычисли|memory_search|memory_write|skill_discovery|shopping_list|task_schedule|device_control)").containsMatchIn(t)
+        rx("(инструмент|tool|device_status|get_time|get_date|calculator|калькулятор|посчитай|вычисли|memory_search|memory_write|skill_discovery|device_control)").containsMatchIn(t)
 
     private fun personalStatement(t: String): Boolean =
         rx("(меня зовут|я работаю|я живу|я переехал|я переехала|день рождения|я предпочитаю|я не люблю|я люблю|у меня есть|я родился|я родилась|мо[йя] (город|адрес|профессия|работ))").containsMatchIn(t)

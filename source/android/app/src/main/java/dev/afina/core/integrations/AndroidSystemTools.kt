@@ -32,7 +32,7 @@ internal class AndroidSystemTools(
     private val visibleActivity: () -> Activity?,
 ) {
     fun authorize(call: ToolCallContext, tool: String): PermissionDecision {
-        val personal = tool.startsWith("calendar.") || tool.startsWith("contacts.") || tool == "reminder.set"
+        val personal = tool.startsWith("calendar.") || tool.startsWith("contacts.")
         val ownerRequired = personal || tool == "settings.open"
         val authenticated = call.principal.role != Role.GUEST &&
             call.principal.authLevel in setOf(AuthLevel.USER, AuthLevel.STRONG)
@@ -64,11 +64,10 @@ internal class AndroidSystemTools(
             }
             "alarm.show" -> open(Intent(AlarmClock.ACTION_SHOW_ALARMS), "Открыл будильники.")
             "calendar.list" -> calendar(args)
-            "calendar.create", "reminder.set" -> {
-                val reminder = tool == "reminder.set"
-                val start = args.long(if (reminder) "atEpochMs" else "startEpochMs") ?: return@withContext invalid()
-                val end = if (reminder) start + TimeUnit.MINUTES.toMillis(15) else args.long("endEpochMs")
-                val title = args.stringArg(if (reminder) "text" else "title")?.take(200).orEmpty()
+            "calendar.create" -> {
+                val start = args.long("startEpochMs") ?: return@withContext invalid()
+                val end = args.long("endEpochMs")
+                val title = args.stringArg("title")?.take(200).orEmpty()
                 if (start <= 0 || end == null || end <= start || title.isBlank()) return@withContext invalid()
                 open(Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI)
                     .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, start)

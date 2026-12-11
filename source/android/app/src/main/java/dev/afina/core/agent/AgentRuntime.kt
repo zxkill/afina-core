@@ -315,8 +315,6 @@ class AgentRuntime(
             val adapter = tools.get(meta.id) as? dev.afina.core.integrations.IntegrationToolAdapter
             if (adapter != null && !adapter.visibleTo(request)) return@filter false
             if (snapshot.mode == "economy" && meta.id.startsWith("web")) return@filter false
-            if (meta.id.startsWith("memory") && request.effectiveUserId == null) return@filter false
-            if (request.effectiveUserId == null && meta.id in setOf("shopping_list", "task_schedule")) return@filter false
             if (meta.id.startsWith("web") && baseContext.web == null) return@filter false
             val decision = baseContext.permissions.check(
                 request.principal, request.speakerIdentity?.status, Operation.EXECUTE,
@@ -453,7 +451,7 @@ class AgentRuntime(
 
     private fun cloudSafe(toolId: String, detail: String, context: ToolContext): String {
         if (!context.cloudTarget) return detail
-        if (toolId == "memory_search" || toolId == "shopping_list") return detail
+        if (toolId == "memory_search") return detail
         if (MemoryPrivacyFilter.safeForCloud(detail)) return detail
         val safe = detail.lines().filter { MemoryPrivacyFilter.safeForCloud(it) }
         metrics.inc("cloud_policy.tool_redactions")

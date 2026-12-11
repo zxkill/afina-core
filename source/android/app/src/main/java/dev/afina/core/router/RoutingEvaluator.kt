@@ -14,7 +14,7 @@ import java.time.ZoneId
 object RoutingEvaluator {
     private val json = Json { ignoreUnknownKeys = true }
     private val zone = ZoneId.of("Europe/Moscow")
-    private val stateChanging = setOf("shopping", "reminder", "volume")
+    private val stateChanging = setOf("volume")
 
     fun evaluate(router: IntentRouter, lines: List<String>, split: String): RoutingEvalResponse {
         val rows = lines.mapNotNull { line ->

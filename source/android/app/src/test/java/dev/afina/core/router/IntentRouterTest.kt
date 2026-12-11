@@ -29,18 +29,6 @@ class IntentRouterTest {
         assertEquals("date.weekday", router.route("какой сегодня день").intent)
     }
 
-    @Test fun shoppingAndReminders() {
-        val family = router.route("добавь хлеб в семейный список покупок")
-        assertEquals("shopping.add", family.intent)
-        assertEquals("family", family.params["scope"])
-        assertEquals("хлеб", family.params["item"])
-
-        val reminder = router.route("напомни через 10 минут купить хлеб")
-        assertEquals("reminder.add", reminder.intent)
-        assertNotNull(reminder.params["dueAt"])
-        assertTrue(reminder.params["text"]!!.contains("купить хлеб"))
-    }
-
     @Test fun deviceCommandsRouteToAndroidModule() {
         val alarm = router.route("поставь будильник на 7:30")
         assertEquals("alarm.set", alarm.intent)
@@ -113,7 +101,7 @@ class IntentRouterTest {
             "params=${result.paramCorrect} falseActions=${result.falseActionRate} " +
             "refusal=${result.correctRefusalRate} cloud=${result.cloudRate}")
         result.details.take(12).forEach { println("MISS ${it["expected"]} != ${it["actual"]} :: ${it["text"]} :: ${it["actualParams"]} vs ${it["expectedParams"]}") }
-        assertTrue(result.total >= 100)
+        assertTrue(result.total >= 90)
         assertTrue("intent accuracy $intentAccuracy < 0.95", intentAccuracy >= 0.95)
         assertTrue("param accuracy $paramAccuracy < 0.92", paramAccuracy >= 0.92)
         assertEquals(0.0, result.falseActionRate, 1e-9)

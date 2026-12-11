@@ -26,26 +26,26 @@ class PermissionManagerTest {
 
     @Test fun guestCannotReadFamilyOrPersonal() {
         val guest = principal(Role.GUEST, AuthLevel.DEVICE)
-        assertFalse(pm.check(guest, null, Operation.READ, ResourceRef("shopping_family")).allowed)
+        assertFalse(pm.check(guest, null, Operation.READ, ResourceRef("family_memory")).allowed)
         assertFalse(pm.check(guest, null, Operation.READ,
-            ResourceRef("shopping_personal", ownerUserId = "alice")).allowed)
+            ResourceRef("personal_profile", ownerUserId = "alice")).allowed)
         assertTrue(pm.check(guest, null, Operation.READ, ResourceRef("public")).allowed)
     }
 
     @Test fun voicePersonalAlwaysNeedsConfirmation() {
         val voice = principal(Role.USER, AuthLevel.VOICE, "alice")
         val d = pm.check(voice, null, Operation.READ,
-            ResourceRef("shopping_personal", ownerUserId = "alice"))
+            ResourceRef("personal_profile", ownerUserId = "alice"))
         assertFalse(d.allowed)
         assertTrue(d.requiresConfirmation)
     }
 
     @Test fun voiceFamilyReadAndWriteNeedConfirmation() {
         val voice = principal(Role.USER, AuthLevel.VOICE, "alice")
-        val read = pm.check(voice, null, Operation.READ, ResourceRef("shopping_family"))
+        val read = pm.check(voice, null, Operation.READ, ResourceRef("family_memory"))
         assertFalse(read.allowed)
         assertTrue(read.requiresConfirmation)
-        val write = pm.check(voice, null, Operation.WRITE, ResourceRef("shopping_family"))
+        val write = pm.check(voice, null, Operation.WRITE, ResourceRef("family_memory"))
         assertFalse(write.allowed)
         assertTrue(write.requiresConfirmation)
     }
@@ -78,7 +78,7 @@ class PermissionManagerTest {
 
     @Test fun spoofedIdentityDenied() {
         val d = pm.check(principal(Role.USER, AuthLevel.VOICE, "alice"), IdentityStatus.SUSPECTED_SPOOF,
-            Operation.READ, ResourceRef("shopping_personal", ownerUserId = "alice"))
+            Operation.READ, ResourceRef("personal_profile", ownerUserId = "alice"))
         assertFalse(d.allowed)
     }
 }

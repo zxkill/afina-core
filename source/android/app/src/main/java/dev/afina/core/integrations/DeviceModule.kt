@@ -38,10 +38,6 @@ internal class DeviceModule(
         intents = mapOf(
             "alarm.set" to "alarm.set",
             "timer.set" to "timer.set",
-            "reminder.set" to "reminder.set",
-            "reminder.add" to "reminder.set",
-            "reminder.list" to "calendar.open",
-            "reminder.cancel" to "calendar.open",
             "calendar.list" to "calendar.list",
             "calendar.create" to "calendar.create",
             "flashlight.set" to "flashlight.set",
@@ -77,18 +73,6 @@ internal class DeviceModule(
                         "skipUi" to booleanProperty("Не открывать приложение часов"),
                     ),
                     listOf("seconds"),
-                ),
-                timeoutMs = 8000,
-            ),
-            ToolManifest(
-                name = "reminder.set",
-                description = "Подготовить напоминание на телефоне.",
-                args = objectSchema(
-                    mapOf(
-                        "text" to stringProperty("Текст напоминания"),
-                        "atEpochMs" to intProperty("Момент срабатывания, epoch ms"),
-                    ),
-                    listOf("text", "atEpochMs"),
                 ),
                 timeoutMs = 8000,
             ),

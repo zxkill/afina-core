@@ -113,7 +113,6 @@ class CoreStore(context: Context) : SQLiteOpenHelper(context, "core.db", null, 8
         db.execSQL("CREATE TABLE memory_spaces(space_id TEXT PRIMARY KEY, kind TEXT, owner_user_id TEXT, name TEXT, created_at INTEGER)")
         db.execSQL("CREATE TABLE memory_records(record_id TEXT PRIMARY KEY, space_id TEXT, owner_user_id TEXT, type TEXT, content BLOB, source TEXT, confidence REAL, created_at INTEGER, updated_at INTEGER, expires_at INTEGER, status TEXT, version INTEGER, record_key TEXT, valid_from INTEGER, valid_to INTEGER, last_verified INTEGER, salience REAL DEFAULT 0.5, sensitivity TEXT DEFAULT 'normal', origin TEXT DEFAULT 'user_stated', context_allowed INTEGER DEFAULT 1, cloud_allowed INTEGER DEFAULT 1, structured BLOB, source_id TEXT)")
         db.execSQL("CREATE TABLE speaker_templates(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT, model TEXT, vector BLOB, created_at INTEGER)")
-        db.execSQL("CREATE TABLE shopping_items(item_id TEXT PRIMARY KEY, scope TEXT, owner_user_id TEXT, name BLOB, quantity BLOB, done INTEGER, created_at INTEGER, updated_at INTEGER)")
         db.execSQL("CREATE TABLE tasks(task_id TEXT PRIMARY KEY, owner_user_id TEXT, type TEXT, payload BLOB, priority INTEGER, scheduled_at INTEGER, deadline INTEGER, status TEXT, attempts INTEGER, max_attempts INTEGER, created_at INTEGER, updated_at INTEGER, last_error TEXT)")
         db.execSQL("CREATE TABLE events(event_id TEXT PRIMARY KEY, type TEXT, payload BLOB, created_at INTEGER, persistent INTEGER, request_id TEXT)")
         db.execSQL("CREATE TABLE execution_records(execution_id TEXT PRIMARY KEY, request_id TEXT, session_id TEXT, user_id TEXT, skill_id TEXT, status TEXT, started_at INTEGER, finished_at INTEGER, error BLOB)")
@@ -133,7 +132,6 @@ class CoreStore(context: Context) : SQLiteOpenHelper(context, "core.db", null, 8
         db.execSQL("CREATE INDEX idx_memory_space ON memory_records(space_id, owner_user_id, status)")
         db.execSQL("CREATE INDEX idx_auth_expiry ON auth_tokens(expires_at, revoked)")
         db.execSQL("CREATE INDEX idx_sessions_expiry ON sessions(expires_at)")
-        db.execSQL("CREATE INDEX idx_shopping_scope ON shopping_items(scope, owner_user_id, done)")
         db.execSQL("CREATE INDEX idx_tasks_due ON tasks(status, scheduled_at)")
         db.execSQL("CREATE INDEX idx_messages_conversation ON messages(conversation_id, created_at)")
         db.execSQL("PRAGMA user_version=$SCHEMA_VERSION")
@@ -145,13 +143,11 @@ class CoreStore(context: Context) : SQLiteOpenHelper(context, "core.db", null, 8
             fun table(sql: String) { try { db.execSQL(sql) } catch (_: Throwable) {} }
             table("ALTER TABLE users ADD COLUMN failed_attempts INTEGER DEFAULT 0")
             table("ALTER TABLE users ADD COLUMN lock_until INTEGER DEFAULT 0")
-            table("CREATE TABLE IF NOT EXISTS shopping_items(item_id TEXT PRIMARY KEY, scope TEXT, owner_user_id TEXT, name TEXT, quantity TEXT, done INTEGER, created_at INTEGER, updated_at INTEGER)")
             table("CREATE TABLE IF NOT EXISTS llm_config(id INTEGER PRIMARY KEY CHECK(id=1), config BLOB, updated_at INTEGER)")
             table("CREATE TABLE IF NOT EXISTS nonces(device_id TEXT, nonce TEXT, created_at INTEGER, PRIMARY KEY(device_id, nonce))")
             table("CREATE TABLE IF NOT EXISTS confirmations(confirmation_id TEXT PRIMARY KEY, request_id TEXT, user_id TEXT, device_id TEXT, prompt TEXT, payload BLOB, created_at INTEGER, expires_at INTEGER, used INTEGER DEFAULT 0)")
             table("CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT, updated_at INTEGER)")
             table("ALTER TABLE tasks ADD COLUMN last_error TEXT")
-            table("CREATE INDEX IF NOT EXISTS idx_shopping_scope ON shopping_items(scope, owner_user_id, done)")
             table("CREATE INDEX IF NOT EXISTS idx_tasks_due ON tasks(status, scheduled_at)")
         }
         if (oldVersion < 4) migrateToV4(db)
@@ -200,21 +196,6 @@ class CoreStore(context: Context) : SQLiteOpenHelper(context, "core.db", null, 8
         }
         t("DROP TABLE messages"); t("ALTER TABLE messages_v4 RENAME TO messages")
         t("CREATE INDEX IF NOT EXISTS idx_messages_conversation ON messages(conversation_id, created_at)")
-
-        // shopping items
-        t("CREATE TABLE shopping_v4(item_id TEXT PRIMARY KEY, scope TEXT, owner_user_id TEXT, name BLOB, quantity BLOB, done INTEGER, created_at INTEGER, updated_at INTEGER)")
-        db.rawQuery("SELECT item_id,scope,owner_user_id,name,quantity,done,created_at,updated_at FROM shopping_items", null).use { c ->
-            while (c.moveToNext()) {
-                val name = c.getString(3) ?: ""
-                val qty = if (c.isNull(4)) null else c.getString(4)
-                db.execSQL("INSERT INTO shopping_v4(item_id,scope,owner_user_id,name,quantity,done,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)",
-                    arrayOf(c.getString(0), c.getString(1), if (c.isNull(2)) null else c.getString(2),
-                        crypto.encrypt(name.toByteArray(Charsets.UTF_8)),
-                        qty?.let { crypto.encrypt(it.toByteArray(Charsets.UTF_8)) },
-                        c.getInt(5), c.getLong(6), c.getLong(7)))
-            }
-        }
-        t("DROP TABLE shopping_items"); t("ALTER TABLE shopping_v4 RENAME TO shopping_items")
 
         // tasks
         t("CREATE TABLE tasks_v4(task_id TEXT PRIMARY KEY, owner_user_id TEXT, type TEXT, payload BLOB, priority INTEGER, scheduled_at INTEGER, deadline INTEGER, status TEXT, attempts INTEGER, max_attempts INTEGER, created_at INTEGER, updated_at INTEGER, last_error TEXT)")
@@ -278,7 +259,6 @@ class CoreStore(context: Context) : SQLiteOpenHelper(context, "core.db", null, 8
         if ("category" !in usageCols) try { db.execSQL("ALTER TABLE llm_usage ADD COLUMN category TEXT") } catch (_: Throwable) {}
         createV4Tables(db)
         t("CREATE INDEX IF NOT EXISTS idx_messages_conversation ON messages(conversation_id, created_at)")
-        t("CREATE INDEX IF NOT EXISTS idx_shopping_scope ON shopping_items(scope, owner_user_id, done)")
         t("CREATE INDEX IF NOT EXISTS idx_tasks_due ON tasks(status, scheduled_at)")
         // VACUUM cannot run inside the upgrade transaction; do it on next open.
         File(appContext.filesDir, "v4_vacuum_pending").writeText("1")
@@ -1316,7 +1296,7 @@ class CoreStore(context: Context) : SQLiteOpenHelper(context, "core.db", null, 8
 
     // ------------------------------------------------------------- client tasks
 
-    /** Mirror of reminders/tasks that live on the client. Never authoritative. */
+    /** Mirror of client-side tasks. Never authoritative. */
     fun upsertClientTasks(userId: String, deviceId: String, tasks: List<ClientTaskDto>) {
         val db = writableDatabase
         db.beginTransaction()
@@ -1349,7 +1329,7 @@ class CoreStore(context: Context) : SQLiteOpenHelper(context, "core.db", null, 8
         )
         while (c.moveToNext()) out += ClientTaskDto(
             taskId = c.getString(0),
-            type = c.getString(1) ?: "reminder",
+            type = c.getString(1) ?: "task",
             payload = if (c.isNull(2)) null else runCatching { json.parseToJsonElement(c.getString(2)) }.getOrNull(),
             triggerAt = c.getLong(3),
             status = c.getString(4) ?: "pending",
@@ -1631,7 +1611,7 @@ class CoreStore(context: Context) : SQLiteOpenHelper(context, "core.db", null, 8
             db.beginTransaction()
             try {
                 val counts = linkedMapOf<String, Int>()
-                for (table in listOf("memory_records", "memory_spaces", "shopping_items", "conversations", "messages", "tasks")) {
+                for (table in listOf("conversations", "messages", "tasks")) {
                     db.execSQL("DELETE FROM $table")
                     db.execSQL("INSERT INTO $table SELECT * FROM backup.$table")
                     val c = db.rawQuery("SELECT COUNT(*) FROM $table", null)

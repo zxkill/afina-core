@@ -544,8 +544,6 @@ class AssistantRuntime(val context: Context) {
         return tools.list().filter { meta ->
             if (meta.id in moduleTools) return@filter meta.id in allowedModules
             if (snapshot.mode == "economy" && meta.id.startsWith("web")) return@filter false
-            if (meta.id.startsWith("memory") && principal.userId == null) return@filter false
-            if (principal.userId == null && meta.id in setOf("shopping_list", "task_schedule")) return@filter false
             val decision = permissions.check(
                 principal, null, Operation.EXECUTE,
                 ResourceRef("tool", deviceId = principal.deviceId, risk = meta.risk),
