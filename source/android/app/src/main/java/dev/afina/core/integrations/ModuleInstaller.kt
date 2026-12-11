@@ -148,6 +148,13 @@ class ModuleInstaller(
         if (manifest.type !in setOf("http", "dex")) {
             return InstallResult(false, "Для этого типа интеграции нужен новый пакет из каталога.")
         }
+        // A DEX module may migrate data from core.db. Merge the WAL first so
+        // the module sees one consistent main file and never touches live
+        // SQLite lock files.
+        runCatching {
+            store.writableDatabase.rawQuery("PRAGMA wal_checkpoint(FULL)", null)
+                .use { it.moveToFirst() }
+        }
         val previous = runtime.module(manifest.id)
         val previousManifest = previous?.manifest
         if (previousManifest != null && previousManifest.type != manifest.type) {
