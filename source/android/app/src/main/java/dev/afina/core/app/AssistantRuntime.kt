@@ -336,6 +336,13 @@ class AssistantRuntime(val context: Context) {
     fun storeUserToken(token: String) = tokens.put("user_token", token)
     fun clearUserToken() = tokens.remove("user_token")
 
+    /** The signed-in owner, or null when the dashboard runs before login. */
+    fun currentPrincipal(): dev.afina.core.model.AuthenticatedPrincipal? =
+        userToken()?.let { auth.authenticate(it) }
+
+    fun currentUser(): dev.afina.core.model.UserAccount? =
+        currentPrincipal()?.userId?.let { store.getUser(it) }
+
     // ---------------------------------------------------------- onboarding
     fun hasAnyUser(): Boolean = store.listUsers().isNotEmpty()
     fun hasAdmin(): Boolean = store.firstAdmin() != null

@@ -425,7 +425,7 @@ private fun ActivityList(traces: List<RequestTrace>, onOpenPanel: (String?, Stri
 
 @Composable
 private fun WidgetsPage(runtime: AssistantRuntime) {
-    val userId = runtime.adminUser()?.userId
+    val userId = runtime.currentUser()?.userId ?: runtime.adminUser()?.userId
     if (userId.isNullOrBlank()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text("Сначала создайте владельца", color = TextMuted, fontSize = 13.sp)

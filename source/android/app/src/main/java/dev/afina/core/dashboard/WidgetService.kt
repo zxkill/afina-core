@@ -55,6 +55,9 @@ class WidgetService(private val runtime: AssistantRuntime) {
                 if (descriptor.sideEffects) continue
                 val scopes = descriptor.tool.permissions
                 if (scopes.any { it.contains("write") || it.contains("delete") || it.contains("control") }) continue
+                val required = (descriptor.tool.args as? JsonObject)
+                    ?.get("required") as? kotlinx.serialization.json.JsonArray
+                if (!required.isNullOrEmpty()) continue
                 out += WidgetCatalogEntry(
                     key = "tool:${manifest.id}:${descriptor.tool.name}",
                     kind = "tool",
