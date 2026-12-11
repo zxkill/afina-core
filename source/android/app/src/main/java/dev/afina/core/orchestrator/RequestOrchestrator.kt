@@ -325,7 +325,6 @@ class RequestOrchestrator(
                 "weather" -> "Установите «Погоду» в разделе «Возможности → Каталог модулей»."
                 "memory" -> "Установите «Память» в разделе «Возможности → Каталог модулей»."
                 "dev.afina.email" -> "Установите «Почту» в разделе «Возможности → Каталог модулей»."
-                "shopping" -> "Список покупок пока не входит в доступные модули."
                 else -> "Эта команда сейчас недоступна."
             })
         val t0 = System.nanoTime()
@@ -527,7 +526,7 @@ class RequestOrchestrator(
             processingState = "awaiting_confirmation",
             requestedActions = listOf(RequestedAction(
                 type = routed.intent, params = routed.params,
-                risk = if (routed.skillId in setOf("shopping", "reminder")) Risk.MEDIUM else Risk.LOW,
+                risk = Risk.LOW,
             )),
         )
     }
@@ -546,26 +545,6 @@ class RequestOrchestrator(
         // only keeps pre-checks for the skills that still live in the core.
         if (skill in setOf("time", "weather", "memory", "android-device", "calculator", "smalltalk")) return null
         return when (skill) {
-            "shopping" -> {
-                val scope = when (routed.params["scope"]) {
-                    "family" -> "family"
-                    "personal" -> "personal"
-                    else -> if (effective.first != null) "personal" else "family"
-                }
-                val op = when (routed.params["action"]) {
-                    "list" -> Operation.READ
-                    "add", "check", "uncheck" -> Operation.WRITE
-                    "delete", "clear" -> Operation.DELETE
-                    else -> Operation.READ
-                }
-                val risk = if (routed.params["action"] == "clear") Risk.MEDIUM else Risk.LOW
-                permissions.check(request.principal, request.speakerIdentity?.status, op,
-                    ResourceRef(if (scope == "family") "shopping_family" else "shopping_personal",
-                        ownerUserId = if (scope == "personal") effective.first else null, risk = risk))
-            }
-            "reminder" -> permissions.check(request.principal, request.speakerIdentity?.status,
-                if (routed.params["action"] == "list") Operation.READ else Operation.WRITE,
-                ResourceRef("reminder", ownerUserId = effective.first, risk = Risk.LOW))
             "volume" -> {
                 val hint = routed.params["target"] ?: "request"
                 val target = deviceActions.resolveTarget(request, hint, store)
@@ -644,21 +623,6 @@ class RequestOrchestrator(
 
     private fun permissionPrompt(routed: RoutedIntent, reason: String): String {
         val what = when (routed.skillId) {
-            "shopping" -> {
-                val item = routed.params["item"]?.let { "«$it»" } ?: ""
-                when (routed.params["action"]) {
-                    "add" -> "добавить $item в список покупок"
-                    "check" -> "отметить $item как купленное"
-                    "delete" -> "удалить $item из списка покупок"
-                    "clear" -> "очистить список покупок"
-                    else -> "показать список покупок"
-                }
-            }
-            "reminder" -> when (routed.params["action"]) {
-                "add" -> "создать напоминание «${routed.params["text"] ?: ""}»"
-                "cancel" -> "отменить напоминание"
-                else -> "показать напоминания"
-            }
             "volume" -> "изменить громкость устройства"
             else -> "выполнить действие"
         }

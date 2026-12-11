@@ -47,7 +47,6 @@ class AssistantService : Service() {
         super.onCreate()
         runtime = CoreApp.runtime
         createChannels()
-        runtime.notifier = { title, body -> notifyReminder(title, body) }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {

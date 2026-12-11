@@ -120,15 +120,6 @@ data class ConflictResolveRequest(val keep: String = "a")
 data class EmbeddingModelRequest(val model: String = "rubert-tiny")
 
 @Serializable
-data class ShoppingResponse(val scope: String, val items: List<ShoppingItemDto>)
-
-@Serializable
-data class ShoppingItemDto(val id: String, val name: String, val quantity: String?, val done: Boolean)
-
-@Serializable
-data class ReminderDto(val taskId: String, val text: String, val dueAt: Long, val status: String)
-
-@Serializable
 data class AdminDeviceRequest(val name: String, val role: Role = Role.USER, val ownerUserId: String? = null)
 
 @Serializable

@@ -20,7 +20,6 @@ class TaskScheduler(
     private val store: CoreStore,
     private val events: EventBus,
     private val metrics: MetricsRegistry,
-    private val notifier: ((String, String) -> Boolean)?,
     private val diagnostics: () -> Map<String, Any?>,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -90,7 +89,6 @@ class TaskScheduler(
             val t0 = System.nanoTime()
             try {
                 when (task.type) {
-                    "reminder" -> runReminder(task)
                     "maintenance.cleanup" -> runCleanup()
                     "diagnostic.metrics" -> runDiagnostics()
                     else -> throw IllegalStateException("unknown task type: ${task.type}")
@@ -99,7 +97,7 @@ class TaskScheduler(
                 metrics.inc("scheduler.completed")
                 metrics.observe("scheduler.task_ms", (System.nanoTime() - t0) / 1e6)
                 events.publish("TaskCompleted", mapOf("taskId" to task.taskId, "type" to task.type), persistent = true)
-                if (task.type != "reminder") scheduleNext(task.type)
+                scheduleNext(task.type)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
@@ -110,13 +108,6 @@ class TaskScheduler(
                 events.publish("SkillFailed", mapOf("taskId" to task.taskId, "error" to (e.message ?: "error")), persistent = true)
             }
         }
-    }
-
-    private fun runReminder(task: dev.afina.core.storage.TaskRecord) {
-        val payload = json.parseToJsonElement(task.payload).jsonObject
-        val text = payload["text"]?.jsonPrimitive?.content ?: "Напоминание"
-        val ok = notifier?.invoke("Напоминание", text) ?: false
-        if (!ok) throw IllegalStateException("notification_not_delivered")
     }
 
     private fun runCleanup() {

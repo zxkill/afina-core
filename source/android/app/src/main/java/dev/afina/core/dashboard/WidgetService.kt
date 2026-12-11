@@ -149,7 +149,6 @@ class WidgetService(private val runtime: AssistantRuntime) {
                 )
             }
             "core.updates" -> updateWidget()
-            "core.reminders" -> reminderWidget(userId)
             else -> WidgetPayload.Empty("Виджет не найден")
         }
         return RenderedWidget(payload, 60)
@@ -186,22 +185,6 @@ class WidgetService(private val runtime: AssistantRuntime) {
                 subtitle = dev.afina.core.i18n.AppLanguage.t("Проверка", "Checking"),
             )
         }
-    }
-
-    private fun reminderWidget(userId: String): WidgetPayload {
-        val task = runtime.store.listTasks(userId, "reminder", activeOnly = true).firstOrNull()
-            ?: return WidgetPayload.Empty(
-                dev.afina.core.i18n.AppLanguage.t("Напоминаний нет", "No reminders"),
-            )
-        val text = runCatching {
-            Json.parseToJsonElement(task.payload).jsonObject["text"]?.jsonPrimitive?.contentOrNull
-        }.getOrNull().orEmpty()
-        return WidgetPayload.Card(
-            dev.afina.core.i18n.AppLanguage.t("Напоминание", "Reminder"),
-            value = formatTime(task.scheduledAt),
-            subtitle = text.take(100),
-            accent = WidgetAccent.AMBER,
-        )
     }
 
     private suspend fun renderManifest(
@@ -339,12 +322,6 @@ class WidgetService(private val runtime: AssistantRuntime) {
                 subtitle = "Проверка GitHub Releases", widgetId = "core.updates",
                 sizes = listOf(WidgetSize.SMALL, WidgetSize.MEDIUM), defaultSize = WidgetSize.SMALL,
                 refreshSec = 3600,
-            ),
-            WidgetCatalogEntry(
-                key = "core:reminders", kind = "core", title = "Напоминания",
-                subtitle = "Ближайшее активное напоминание", widgetId = "core.reminders",
-                sizes = listOf(WidgetSize.SMALL, WidgetSize.MEDIUM), defaultSize = WidgetSize.SMALL,
-                refreshSec = 60,
             ),
         )
     }

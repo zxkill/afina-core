@@ -267,14 +267,12 @@ class AssistantRuntime(val context: Context) {
             .register(SmallTalkSkill())
     }
 
-    @Volatile var notifier: ((String, String) -> Boolean)? = null
     @Volatile private var apiServer: ApiServer? = null
     @Volatile var deviceHub: DeviceHub? = null
     @Volatile var boundAddress: String = "127.0.0.1"
     @Volatile var tlsFingerprint: String = ""
 
     val scheduler = TaskScheduler(store, events, metrics,
-        notifier = { title, body -> notifier?.invoke(title, body) ?: false },
         diagnostics = { diagnostics() })
 
     val agentRuntime = AgentRuntime(llm, tools, events, metrics,

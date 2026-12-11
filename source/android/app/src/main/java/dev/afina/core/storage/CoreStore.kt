@@ -23,17 +23,6 @@ data class TokenRecord(
     val role: Role,
 )
 
-data class ShoppingItem(
-    val id: String,
-    val scope: String,
-    val ownerUserId: String?,
-    val name: String,
-    val quantity: String?,
-    val done: Boolean,
-    val createdAt: Long,
-    val updatedAt: Long,
-)
-
 /** One user's installation/settings row for a module. */
 data class UserIntegrationRow(
     val userId: String,
@@ -951,105 +940,6 @@ class CoreStore(context: Context) : SQLiteOpenHelper(context, "core.db", null, 8
     fun deleteSpeakerTemplates(userId: String) {
         writableDatabase.delete("speaker_templates", "user_id=?", arrayOf(userId))
     }
-
-    // ------------------------------------------------------------- shopping
-
-    @Synchronized
-    fun addShoppingItem(scope: String, ownerUserId: String?, name: String, quantity: String? = null): ShoppingItem {
-        val db = writableDatabase
-        db.beginTransaction()
-        try {
-            val existing = findShoppingItem(db, scope, ownerUserId, name)
-            if (existing != null) {
-                if (quantity != null) {
-                    db.execSQL("UPDATE shopping_items SET quantity=?, updated_at=? WHERE item_id=?",
-                        arrayOf(quantity, System.currentTimeMillis(), existing.id))
-                }
-                db.setTransactionSuccessful()
-                return existing.copy(quantity = quantity ?: existing.quantity)
-            }
-            val id = "shop_" + random(10)
-            val now = System.currentTimeMillis()
-            db.insertOrThrow("shopping_items", null, ContentValues().apply {
-                put("item_id", id); put("scope", scope); put("owner_user_id", ownerUserId)
-                put("name", crypto.encrypt(name.toByteArray(Charsets.UTF_8)))
-                put("quantity", quantity?.let { crypto.encrypt(it.toByteArray(Charsets.UTF_8)) })
-                put("done", 0)
-                put("created_at", now); put("updated_at", now)
-            })
-            db.setTransactionSuccessful()
-            return ShoppingItem(id, scope, ownerUserId, name, quantity, false, now, now)
-        } finally { db.endTransaction() }
-    }
-
-    private fun findShoppingItem(db: SQLiteDatabase, scope: String, owner: String?, name: String): ShoppingItem? {
-        val ownerClause = if (owner == null) "owner_user_id IS NULL" else "owner_user_id=?"
-        val args = if (owner == null) arrayOf(scope) else arrayOf(scope, owner)
-        val c = db.rawQuery(
-            "SELECT item_id,scope,owner_user_id,name,quantity,done,created_at,updated_at FROM shopping_items " +
-                "WHERE scope=? AND $ownerClause AND done=0",
-            args,
-        )
-        return try {
-            while (c.moveToNext()) {
-                val n = try { String(crypto.decrypt(c.getBlob(3)), Charsets.UTF_8) } catch (_: Throwable) { "" }
-                if (n.equals(name, ignoreCase = true)) {
-                    val q = if (c.isNull(4)) null else try { String(crypto.decrypt(c.getBlob(4)), Charsets.UTF_8) } catch (_: Throwable) { null }
-                    return ShoppingItem(c.getString(0), c.getString(1),
-                        if (c.isNull(2)) null else c.getString(2), n, q, c.getInt(5) != 0, c.getLong(6), c.getLong(7))
-                }
-            }
-            null
-        } finally { c.close() }
-    }
-
-    fun listShopping(scope: String, ownerUserId: String?, includeDone: Boolean = false): List<ShoppingItem> {
-        val ownerClause = if (ownerUserId == null) "owner_user_id IS NULL" else "owner_user_id=?"
-        val args = if (ownerUserId == null) arrayOf(scope) else arrayOf(scope, ownerUserId)
-        val sql = "SELECT item_id,scope,owner_user_id,name,quantity,done,created_at,updated_at FROM shopping_items " +
-            "WHERE scope=? AND $ownerClause" + (if (includeDone) "" else " AND done=0") + " ORDER BY created_at"
-        val c = readableDatabase.rawQuery(sql, args)
-        val out = mutableListOf<ShoppingItem>()
-        while (c.moveToNext()) {
-            val n = try { String(crypto.decrypt(c.getBlob(3)), Charsets.UTF_8) } catch (_: Throwable) { "" }
-            val q = if (c.isNull(4)) null else try { String(crypto.decrypt(c.getBlob(4)), Charsets.UTF_8) } catch (_: Throwable) { null }
-            out += ShoppingItem(c.getString(0), c.getString(1),
-                if (c.isNull(2)) null else c.getString(2), n, q, c.getInt(5) != 0, c.getLong(6), c.getLong(7))
-        }
-        c.close(); return out
-    }
-
-    @Synchronized
-    fun markShoppingItem(scope: String, ownerUserId: String?, name: String, done: Boolean): Boolean {
-        val db = writableDatabase
-        db.beginTransaction()
-        try {
-            val item = findShoppingItem(db, scope, ownerUserId, name) ?: return false
-            db.execSQL("UPDATE shopping_items SET done=?, updated_at=? WHERE item_id=?",
-                arrayOf(if (done) 1 else 0, System.currentTimeMillis(), item.id))
-            db.setTransactionSuccessful()
-            return true
-        } finally { db.endTransaction() }
-    }
-
-    @Synchronized
-    fun deleteShoppingItem(scope: String, ownerUserId: String?, name: String): Boolean {
-        val db = writableDatabase
-        db.beginTransaction()
-        try {
-            val item = findShoppingItem(db, scope, ownerUserId, name) ?: return false
-            val n = db.delete("shopping_items", "item_id=?", arrayOf(item.id))
-            db.setTransactionSuccessful()
-            return n > 0
-        } finally { db.endTransaction() }
-    }
-
-    @Synchronized
-    fun clearShopping(scope: String, ownerUserId: String?): Int =
-        if (ownerUserId == null) writableDatabase.delete("shopping_items", "scope=? AND owner_user_id IS NULL", arrayOf(scope))
-        else writableDatabase.delete("shopping_items", "scope=? AND owner_user_id=?", arrayOf(scope, ownerUserId))
-
-    // ---------------------------------------------------------------- tasks
 
     fun scheduleTask(ownerUserId: String?, type: String, payload: String, priority: Int = 5,
                      scheduledAt: Long, deadline: Long? = null, maxAttempts: Int = 3): TaskRecord {

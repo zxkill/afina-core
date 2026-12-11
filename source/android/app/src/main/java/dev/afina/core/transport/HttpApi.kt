@@ -867,36 +867,6 @@ fun Application.apiModule(runtime: AssistantRuntime) {
                 call.respond(toJson(runtime.llm.checkActive()))
             }
 
-            get("/shopping") {
-                val p = call.requirePrincipal(runtime) ?: return@get
-                val scope = call.request.queryParameters["scope"] ?: "personal"
-                val decision = if (scope == "family")
-                    runtime.permissions.check(p, null, Operation.READ, ResourceRef("shopping_family"))
-                else runtime.permissions.check(p, null, Operation.READ,
-                    ResourceRef("shopping_personal", ownerUserId = p.userId))
-                if (!decision.allowed) throw ApiException(HttpStatusCode.Forbidden, "permission_denied", decision.reason)
-                val owner = if (scope == "personal") p.userId else null
-                val items = runtime.store.listShopping(scope, owner, includeDone = false)
-                    .map { ShoppingItemDto(it.id, it.name, it.quantity, it.done) }
-                call.respond(ShoppingResponse(scope, items))
-            }
-
-            get("/reminders") {
-                val p = call.requirePrincipal(runtime) ?: return@get
-                if (p.userId == null) throw ApiException(HttpStatusCode.Forbidden, "user_required", "user token required")
-                val decision = runtime.permissions.check(p, null, Operation.READ,
-                    ResourceRef("reminder", ownerUserId = p.userId))
-                if (!decision.allowed) throw ApiException(HttpStatusCode.Forbidden, "permission_denied", decision.reason)
-                val reminders = runtime.store.listTasks(p.userId, "reminder")
-                    .mapNotNull { task ->
-                        val text = try {
-                            appJson.parseToJsonElement(task.payload).jsonObject["text"]?.jsonPrimitive?.content
-                        } catch (_: Throwable) { null } ?: return@mapNotNull null
-                        ReminderDto(task.taskId, text, task.scheduledAt, task.status)
-                    }
-                call.respond(reminders)
-            }
-
             // ------------------------------------------------------ client tasks
 
             post("/client/tasks") {
