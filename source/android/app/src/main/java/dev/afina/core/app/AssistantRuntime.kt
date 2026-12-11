@@ -66,8 +66,7 @@ class AssistantRuntime(val context: Context) {
     val router = IntentRouter()
     val memory = MemoryService(store) { userId -> memoryView(userId) }
     val llm = LlmGateway(store, metrics)
-    val memoryRepository = dev.afina.core.memory.MemoryRepository(context, store)
-    val contextBuilder = dev.afina.core.memory.ContextBuilder(store, memoryRepository, ::memoryExtensionFor)
+    val contextBuilder = dev.afina.core.memory.ContextBuilder(store, ::memoryExtensionFor)
     val memoryBackup = dev.afina.core.memory.MemoryBackupService(store) { userId -> memoryView(userId) }
     val speech = SpeechService(context, store, metrics)
     private val speechModels = dev.afina.core.setup.SpeechModels(context)
@@ -249,7 +248,7 @@ class AssistantRuntime(val context: Context) {
 
     fun memoryView(userId: String): dev.afina.core.memory.MemoryView {
         val extension = if (userId.isBlank()) memoryExtension() else memoryExtensionFor(userId)
-        return dev.afina.core.memory.MemoryView(extension, memoryRepository)
+        return dev.afina.core.memory.MemoryView(extension)
     }
 
     init {

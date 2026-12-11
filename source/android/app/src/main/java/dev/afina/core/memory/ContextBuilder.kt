@@ -11,7 +11,6 @@ import dev.afina.core.storage.CoreStore
  */
 class ContextBuilder(
     private val store: CoreStore,
-    private val repo: MemoryRepository,
     private val memoryExtension: (String) -> dev.afina.core.integrations.MemoryExtension?,
 ) {
     suspend fun build(
@@ -29,7 +28,7 @@ class ContextBuilder(
         // Voice recognition alone (DEVICE/VOICE assurance) is still blocked
         // above because it does not reach this branch.
         val userId = principal.userId ?: return ContextBundle("", emptyList(), listOf("no_user"))
-        val view = MemoryView(memoryExtension(userId), repo)
+        val view = MemoryView(memoryExtension(userId))
 
         val excluded = mutableListOf<String>()
         val items = mutableListOf<ContextItem>()

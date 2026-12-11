@@ -3,61 +3,54 @@ package dev.afina.core.memory
 import dev.afina.core.integrations.MemoryExtension
 
 /**
- * Transitional adapter between the module-owned memory repository and the
- * legacy core repository. New module packages set `ownsRepository = true`;
- * old packages keep working through the fallback until the next patch.
+ * Core-facing view of the module-owned memory repository. The core no longer
+ * keeps a fallback database: if the module is absent, memory operations return
+ * empty results instead of silently reading a second source of truth.
  */
-class MemoryView(
-    private val extension: MemoryExtension?,
-    private val fallback: MemoryRepository,
-) {
+class MemoryView(private val extension: MemoryExtension?) {
     private val module: MemoryExtension?
         get() = extension?.takeIf { it.ownsRepository }
 
     fun policy(userId: String, space: String, category: String): Triple<Boolean, Boolean, Boolean> =
-        module?.policy(userId, space, category) ?: fallback.getPolicy(userId, space, category)
+        module?.policy(userId, space, category) ?: Triple(false, false, false)
 
-    fun item(id: String): MemoryItem? =
-        module?.item(id) ?: fallback.getItem(id)
+    fun item(id: String): MemoryItem? = module?.item(id)
 
-    fun insertItem(item: MemoryItem): String =
-        module?.insertItem(item) ?: fallback.insertItem(item)
+    fun insertItem(item: MemoryItem): String = module?.insertItem(item) ?: item.id
 
     fun addSource(userId: String?, type: String, refId: String?): String =
-        module?.addSource(userId, type, refId) ?: fallback.addSource(userId, type, refId)
+        module?.addSource(userId, type, refId).orEmpty()
 
     fun isTombstoned(userId: String, key: String, content: String): Boolean =
-        module?.isTombstoned(userId, key, content) ?: fallback.isTombstoned(userId, key, content)
+        module?.isTombstoned(userId, key, content) ?: false
 
     fun upsertAttribute(attribute: ProfileAttribute) {
-        val target = module
-        if (target != null) target.upsertAttribute(attribute) else fallback.upsertAttribute(attribute)
+        module?.upsertAttribute(attribute)
     }
 
     fun upsertProject(project: ProjectItem): String =
-        module?.upsertProject(project) ?: fallback.upsertProject(project)
+        module?.upsertProject(project) ?: project.id
 
     fun deleteCascade(recordId: String, userId: String): Boolean =
-        module?.deleteCascade(recordId, userId) ?: fallback.deleteCascade(recordId, userId)
+        module?.deleteCascade(recordId, userId) ?: false
 
     fun items(space: String, ownerUserId: String?, statuses: Set<MemoryStatus>, limit: Int): List<MemoryItem> =
-        module?.listItems(space, ownerUserId, statuses, limit)
-            ?: fallback.listItems(space, ownerUserId, statuses, limit)
+        module?.listItems(space, ownerUserId, statuses, limit).orEmpty()
 
-    fun countJobs(): Int = module?.countJobs() ?: fallback.countJobs()
-    fun countEmbeddings(model: String): Int = module?.countEmbeddings(model) ?: fallback.countEmbeddings(model)
+    fun countJobs(): Int = module?.countJobs() ?: 0
+    fun countEmbeddings(model: String): Int = module?.countEmbeddings(model) ?: 0
 
     fun candidates(userId: String, limit: Int = 100): List<MemoryCandidate> =
-        module?.candidates(userId, limit) ?: fallback.listCandidates(userId, limit)
+        module?.candidates(userId, limit).orEmpty()
 
     fun candidate(candidateId: String, userId: String): MemoryCandidate? =
-        module?.candidate(candidateId, userId) ?: fallback.getCandidate(candidateId, userId)
+        module?.candidate(candidateId, userId)
 
     fun deleteCandidate(candidateId: String, userId: String): Boolean =
-        module?.deleteCandidate(candidateId, userId) ?: fallback.deleteCandidate(candidateId, userId)
+        module?.deleteCandidate(candidateId, userId) ?: false
 
     fun conflicts(userId: String, limit: Int = 50): List<Map<String, String>> =
-        module?.conflicts(userId, limit) ?: fallback.listConflicts(userId, limit)
+        module?.conflicts(userId, limit).orEmpty()
 
     fun setPolicy(
         userId: String,
@@ -67,23 +60,18 @@ class MemoryView(
         cloudAllowed: Boolean,
         autoExtract: Boolean,
     ) {
-        val target = module
-        if (target != null) {
-            target.setPolicy(userId, space, category, contextAllowed, cloudAllowed, autoExtract)
-        } else {
-            fallback.setPolicy(userId, space, category, contextAllowed, cloudAllowed, autoExtract)
-        }
+        module?.setPolicy(userId, space, category, contextAllowed, cloudAllowed, autoExtract)
     }
 
     fun attributes(userId: String): List<ProfileAttribute> =
-        module?.attributes(userId) ?: fallback.listAttributes(userId)
+        module?.attributes(userId).orEmpty()
 
     fun projects(userId: String): List<ProjectItem> =
-        module?.projects(userId) ?: fallback.listProjects(userId)
+        module?.projects(userId).orEmpty()
 
     fun projectSourceRecord(projectId: String): String? =
-        module?.projectSourceRecord(projectId) ?: fallback.projectSourceRecord(projectId)
+        module?.projectSourceRecord(projectId)
 
     fun summaries(userId: String, limit: Int): List<Triple<String, String, String>> =
-        module?.summaries(userId, limit) ?: fallback.listSummariesDetailed(userId, limit)
+        module?.summaries(userId, limit).orEmpty()
 }
