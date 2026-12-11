@@ -914,9 +914,9 @@ fun Application.apiModule(runtime: AssistantRuntime) {
                     if (applied.recordId == null) {
                         throw ApiException(HttpStatusCode.Conflict, "memory_rejected", applied.reason)
                     }
-                    runtime.memoryRepository.getItem(applied.recordId)
+                    runtime.memoryView(p).item(applied.recordId)
                 } else {
-                    val newId = runtime.memoryRepository.insertItem(MemoryItem(
+                    val newId = runtime.memoryView(p).insertItem(MemoryItem(
                         id = "mem_" + runtime.store.random(12), space = body.space, ownerUserId = owner,
                         type = body.type.take(32), recordKey = "manual:" + runtime.store.random(8),
                         content = body.content, sourceId = "src_api", confidence = body.confidence.coerceIn(0f, 1f),
@@ -925,10 +925,9 @@ fun Application.apiModule(runtime: AssistantRuntime) {
                         validFrom = now, validTo = body.expiresAt, lastVerified = now,
                         contextAllowed = true, cloudAllowed = true,
                     ))
-                    runtime.memoryRepository.getItem(newId)
+                    runtime.memoryView(p).item(newId)
                 }
                 if (item != null) {
-                    runtime.memoryRepository.index(item.id, item.content)
                     runtime.requireMemoryExtension().index(item)
                     runtime.events.publish("MemoryUpdated", mapOf("space" to body.space, "recordId" to item.id), persistent = true)
                     call.respond(item)
@@ -949,7 +948,7 @@ fun Application.apiModule(runtime: AssistantRuntime) {
                     throw ApiException(HttpStatusCode.Forbidden, "permission_denied", decision.reason)
                 }
                 val owner = if (space == "personal") p.userId else null
-                val ok = runtime.memoryRepository.deleteCascade(id, p.userId ?: p.deviceId)
+                val ok = runtime.memoryView(p).deleteCascade(id, p.userId ?: p.deviceId)
                 if (ok) runtime.events.publish("MemoryUpdated", mapOf("space" to space, "deleted" to id), persistent = true)
                 call.respond(toJson(mapOf("deleted" to ok)))
             }
@@ -961,7 +960,7 @@ fun Application.apiModule(runtime: AssistantRuntime) {
                     ?: throw ApiException(HttpStatusCode.BadRequest, "bad_space", "space must be personal, family or assistant")
                 if (!decision.allowed) throw ApiException(HttpStatusCode.Forbidden, "permission_denied", decision.reason)
                 val owner = if (space == "personal") p.userId else null
-                val items = runtime.memoryRepository.listItems(space, owner,
+                val items = runtime.memoryView(p).items(space, owner,
                     setOf(MemoryStatus.ACTIVE, MemoryStatus.DISPUTED), 500)
                 call.respond(MemoryItemsResponse(space, items))
             }
@@ -1015,19 +1014,19 @@ fun Application.apiModule(runtime: AssistantRuntime) {
             get("/memory/stats") {
                 val p = call.requirePrincipal(runtime) ?: return@get
                 if (p.userId == null) throw ApiException(HttpStatusCode.Forbidden, "user_required", "user required")
-                val personal = runtime.memoryRepository.listItems("personal", p.userId,
+                val personal = runtime.memoryView(p).items("personal", p.userId,
                     setOf(MemoryStatus.ACTIVE), 100_000).size
-                val family = runtime.memoryRepository.listItems("family", null,
+                val family = runtime.memoryView(p).items("family", null,
                     setOf(MemoryStatus.ACTIVE), 100_000).size
                 call.respond(MemoryStatsResponse(personal, family,
-                    runtime.memoryRepository.countJobs(),
-                    runtime.memoryRepository.countEmbeddings(runtime.requireMemoryExtension().embeddingId),
+                    runtime.memoryView(p).countJobs(),
+                    runtime.memoryView(p).countEmbeddings(runtime.requireMemoryExtension().embeddingId),
                     runtime.requireMemoryExtension().embeddingId))
             }
             get("/memory/candidates") {
                 val p = call.requirePrincipal(runtime) ?: return@get
                 if (p.userId == null) throw ApiException(HttpStatusCode.Forbidden, "user_required", "user required")
-                call.respond(runtime.memoryRepository.listCandidates(p.userId))
+                call.respond(runtime.memoryView(p).candidates(p.userId))
             }
 
             post("/memory/candidates/{id}/approve") {
@@ -1035,7 +1034,7 @@ fun Application.apiModule(runtime: AssistantRuntime) {
                 if (p.userId == null) throw ApiException(HttpStatusCode.Forbidden, "user_required", "user required")
                 call.requireReplay(runtime, p)
                 val id = call.parameters["id"] ?: throw ApiException(HttpStatusCode.BadRequest, "id_required", "id required")
-                val candidate = runtime.memoryRepository.getCandidate(id, p.userId)
+                val candidate = runtime.memoryView(p).candidate(id, p.userId)
                     ?: throw ApiException(HttpStatusCode.NotFound, "candidate_not_found", "candidate not found")
                 val decision = memoryDecision(runtime, p, "personal", Operation.WRITE, Risk.LOW)
                     ?: throw ApiException(HttpStatusCode.BadRequest, "bad_space", "bad space")
@@ -1044,7 +1043,7 @@ fun Application.apiModule(runtime: AssistantRuntime) {
                     sourceId = "candidate:approved", createdAt = System.currentTimeMillis())
                 val applied = runtime.requireMemoryExtension().apply(p.userId, approved)
                 if (applied.recordId == null) throw ApiException(HttpStatusCode.Conflict, "memory_rejected", applied.reason)
-                runtime.memoryRepository.deleteCandidate(id, p.userId)
+                runtime.memoryView(p).deleteCandidate(id, p.userId)
                 call.respond(toJson(mapOf("approved" to true, "recordId" to applied.recordId)))
             }
 
@@ -1053,13 +1052,13 @@ fun Application.apiModule(runtime: AssistantRuntime) {
                 if (p.userId == null) throw ApiException(HttpStatusCode.Forbidden, "user_required", "user required")
                 call.requireReplay(runtime, p)
                 val id = call.parameters["id"] ?: throw ApiException(HttpStatusCode.BadRequest, "id_required", "id required")
-                call.respond(toJson(mapOf("rejected" to runtime.memoryRepository.deleteCandidate(id, p.userId))))
+                call.respond(toJson(mapOf("rejected" to runtime.memoryView(p).deleteCandidate(id, p.userId))))
             }
 
             get("/memory/conflicts") {
                 val p = call.requirePrincipal(runtime) ?: return@get
                 if (p.userId == null) throw ApiException(HttpStatusCode.Forbidden, "user_required", "user required")
-                call.respond(toJson(runtime.memoryRepository.listConflicts(p.userId)))
+                call.respond(toJson(runtime.memoryView(p).conflicts(p.userId)))
             }
 
             post("/memory/conflicts/{id}") {
@@ -1081,13 +1080,13 @@ fun Application.apiModule(runtime: AssistantRuntime) {
             get("/profile") {
                 val p = call.requirePrincipal(runtime) ?: return@get
                 if (p.userId == null) throw ApiException(HttpStatusCode.Forbidden, "user_required", "user required")
-                call.respond(ProfileResponse(p.userId, runtime.memoryRepository.listAttributes(p.userId)))
+                call.respond(ProfileResponse(p.userId, runtime.memoryView(p).attributes(p.userId)))
             }
 
             get("/projects") {
                 val p = call.requirePrincipal(runtime) ?: return@get
                 if (p.userId == null) throw ApiException(HttpStatusCode.Forbidden, "user_required", "user required")
-                call.respond(ProjectsResponse(p.userId, runtime.memoryRepository.listProjects(p.userId)))
+                call.respond(ProjectsResponse(p.userId, runtime.memoryView(p).projects(p.userId)))
             }
 
             get("/memory/policy") {
@@ -1095,7 +1094,7 @@ fun Application.apiModule(runtime: AssistantRuntime) {
                 if (p.userId == null) throw ApiException(HttpStatusCode.Forbidden, "user_required", "user required")
                 val space = call.request.queryParameters["space"] ?: "personal"
                 val category = call.request.queryParameters["category"] ?: "NORMAL"
-                val (context, cloud, auto) = runtime.memoryRepository.getPolicy(p.userId, space, category)
+                val (context, cloud, auto) = runtime.memoryView(p).policy(p.userId, space, category)
                 call.respond(toJson(mapOf(
                     "space" to space, "category" to category,
                     "contextAllowed" to context, "cloudAllowed" to cloud, "autoExtract" to auto,
@@ -1107,7 +1106,7 @@ fun Application.apiModule(runtime: AssistantRuntime) {
                 if (p.userId == null) throw ApiException(HttpStatusCode.Forbidden, "user_required", "user required")
                 call.requireReplay(runtime, p)
                 val body = call.receiveLimitedJson<MemoryPolicyRequest>(16 * 1024)
-                runtime.memoryRepository.setPolicy(p.userId, body.space, body.category,
+                runtime.memoryView(p).setPolicy(p.userId, body.space, body.category,
                     body.contextAllowed, body.cloudAllowed, body.autoExtract)
                 call.respond(toJson(mapOf("updated" to true)))
             }
@@ -2204,7 +2203,7 @@ fun Application.apiModule(runtime: AssistantRuntime) {
                     var count = 0
                     for (u in runtime.store.listUsers()) {
                         runtime.requireMemoryExtension().indexAll(u.userId, "personal")
-                        count += runtime.memoryRepository.listItems("personal", u.userId,
+                        count += runtime.memoryView(u.userId).items("personal", u.userId,
                             setOf(MemoryStatus.ACTIVE), 100_000).size
                     }
                     runtime.requireMemoryExtension().indexAll("", "family")
@@ -2492,6 +2491,9 @@ private fun ApplicationCall.sessionFor(
     if (!create) return null
     return runtime.store.createSession(principal.deviceId, userId, status, authLevel).sessionId
 }
+
+private fun AssistantRuntime.memoryView(p: AuthenticatedPrincipal) =
+    memoryView(p.userId ?: p.deviceId)
 
 private fun AssistantRuntime.requireMemoryExtension() = memoryExtension()
     ?: throw ApiException(HttpStatusCode.Conflict, "module_required", "Установите и включите модуль «Память».")

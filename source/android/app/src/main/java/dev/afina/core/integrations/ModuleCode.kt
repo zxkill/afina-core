@@ -7,6 +7,7 @@ import dev.afina.core.llm.LlmGateway
 import dev.afina.core.memory.MemoryCandidate
 import dev.afina.core.memory.MemoryItem
 import dev.afina.core.memory.MemoryRepository
+import dev.afina.core.memory.MemoryStatus
 import dev.afina.core.memory.ProfileAttribute
 import dev.afina.core.memory.ProjectItem
 import dev.afina.core.memory.RetrievedMemory
@@ -128,11 +129,34 @@ interface MemoryExtension {
 
     // Repository contract for modules that set ownsRepository = true.
     fun item(id: String): MemoryItem? = null
+    fun insertItem(item: MemoryItem): String = item.id
+    fun deleteCascade(recordId: String, userId: String): Boolean = false
+    fun listItems(
+        space: String,
+        ownerUserId: String?,
+        statuses: Set<MemoryStatus>,
+        limit: Int,
+    ): List<MemoryItem> = emptyList()
+
+    fun countJobs(): Int = 0
+    fun countEmbeddings(model: String): Int = 0
+    fun candidates(userId: String, limit: Int): List<MemoryCandidate> = emptyList()
+    fun candidate(candidateId: String, userId: String): MemoryCandidate? = null
+    fun deleteCandidate(candidateId: String, userId: String): Boolean = false
+    fun conflicts(userId: String, limit: Int): List<Map<String, String>> = emptyList()
     fun attributes(userId: String): List<ProfileAttribute> = emptyList()
     fun projects(userId: String): List<ProjectItem> = emptyList()
     fun projectSourceRecord(projectId: String): String? = null
     fun policy(userId: String, space: String, category: String): Triple<Boolean, Boolean, Boolean> =
         Triple(false, false, false)
+    fun setPolicy(
+        userId: String,
+        space: String,
+        category: String,
+        contextAllowed: Boolean,
+        cloudAllowed: Boolean,
+        autoExtract: Boolean,
+    ) = Unit
     fun summaries(userId: String, limit: Int): List<Triple<String, String, String>> = emptyList()
 }
 

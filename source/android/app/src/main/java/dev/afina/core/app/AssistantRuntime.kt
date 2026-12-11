@@ -247,6 +247,9 @@ class AssistantRuntime(val context: Context) {
     private fun memoryExtensionFor(userId: String): MemoryExtension? =
         if (toolRuntime.isModuleEnabled(userId, "memory")) memoryExtension() else null
 
+    fun memoryView(userId: String): dev.afina.core.memory.MemoryView =
+        dev.afina.core.memory.MemoryView(memoryExtensionFor(userId), memoryRepository)
+
     init {
         tools.register(VolumeTool())
             .register(CalculatorTool())
