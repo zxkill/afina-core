@@ -20,12 +20,12 @@
       "sha256": "f3d551bef99dd563537542b40e3ae67b986cbd357683f96b1d3cd0d7eb68e98e",
       "signature": "s6ufjIlryMV8LzjxxeHXGDy1yTYPdWMlT3oSuw5QKUm7DwsAFiwnjI0M/hAigGzfsaEpr0HV2oiIP94xtrwoBQ==",
       "executable": {
-        "version": "0.2.2",
+        "version": "0.2.3",
         "minServerVersion": "0.6.12",
-        "manifestUrl": "https://github.com/zxkill/afina-module-weather/releases/download/v0.2.2/manifest.json",
-        "packageUrl": "https://github.com/zxkill/afina-module-weather/releases/download/v0.2.2/module.zip",
-        "sha256": "16fd5bfd23aea2dc8d810fbe274c899c0d52609c7f64c455396d1f853c09852d",
-        "signature": "Mkfst1RUmzEcGosS30nnTVAu12CkiMIEC83acTfQSqW2GnnKvFJyIKWMnsoyLDix4WQBMO/VAiK5/RuiBgyVAg=="
+        "manifestUrl": "https://github.com/zxkill/afina-module-weather/releases/download/v0.2.3/manifest.json",
+        "packageUrl": "https://github.com/zxkill/afina-module-weather/releases/download/v0.2.3/module.zip",
+        "sha256": "a7ea9ddc460e884f5b1997393e03c27f3574b1c3495e196f8c9aa775127015aa",
+        "signature": "IusIijfjIu9vHr+MIW6Xbz+Q9rN1sgXWheyt07Ybpm9vpidm8GdkSrq/4SEILZzz7b59rWNHAGmvfSiQTetLAA=="
       }
     },
     {
