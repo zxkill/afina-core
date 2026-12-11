@@ -3,6 +3,11 @@
 Все заметные изменения Афины Core. Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версии соответствуют тегам GitHub Releases.
 
+## [0.6.9] — 2026-12-11
+
+- Реестр на память 0.4.4: изолированная v3-база и снимок миграции.
+- Технический патч без нового функционала.
+
 ## [0.6.8] — 2026-12-11
 
 - WAL checkpoint перед миграцией памяти; реестр на память 0.4.3.
@@ -177,6 +182,7 @@
 - Автоматическая загрузка речевых моделей, Silero TTS и GigaAM ASR.
 - TLS-сопряжение, локальный HTTPS-сервер и API для клиентов.
 
+[0.6.9]: https://github.com/zxkill/afina-core/releases/tag/v0.6.9
 [0.6.8]: https://github.com/zxkill/afina-core/releases/tag/v0.6.8
 [0.6.7]: https://github.com/zxkill/afina-core/releases/tag/v0.6.7
 [0.6.6]: https://github.com/zxkill/afina-core/releases/tag/v0.6.6
