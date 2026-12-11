@@ -58,7 +58,7 @@ class WidgetService(private val runtime: AssistantRuntime) {
             if (manifest.widgets.any { it.tool == descriptor.tool.name }) continue
             if (descriptor.tool.confirmation != "never") continue
             if (descriptor.sideEffects) continue
-            if (!isReadOnlyToolName(descriptor.tool.name)) continue
+            if (!WidgetToolPolicy.isReadOnlyTool(descriptor.tool.name)) continue
             val scopes = descriptor.tool.permissions
             if (scopes.any { it.contains("write") || it.contains("delete") || it.contains("control") }) continue
             val required = (descriptor.tool.args as? JsonObject)
@@ -67,8 +67,8 @@ class WidgetService(private val runtime: AssistantRuntime) {
             out += WidgetCatalogEntry(
                 key = "tool:${manifest.id}:${descriptor.tool.name}",
                 kind = "tool",
-                title = descriptor.tool.description.ifBlank { descriptor.tool.name },
-                subtitle = manifest.name,
+                title = manifest.name,
+                subtitle = descriptor.tool.description.ifBlank { descriptor.tool.name },
                 moduleId = manifest.id,
                 toolName = descriptor.tool.name,
                 settingsSchema = descriptor.tool.args,
@@ -289,27 +289,7 @@ class WidgetService(private val runtime: AssistantRuntime) {
         java.text.SimpleDateFormat("d MMM, HH:mm", dev.afina.core.i18n.AppLanguage.locale())
             .format(java.util.Date(at))
 
-    /**
-     * Tool widgets refresh on their own, so the core only picks tools whose
-     * names read like queries. Older manifests do not always flag writes, and
-     * a periodic card must never mutate state without the user asking.
-     */
-    private fun isReadOnlyToolName(name: String): Boolean {
-        val action = name.substringAfterLast('.').lowercase()
-        return action.split(Regex("[^a-z0-9]+")).none { it in MUTATING_WORDS }
-    }
-
     companion object {
-        private val MUTATING_WORDS = setOf(
-            "write", "save", "create", "add", "update", "upsert", "set", "edit",
-            "delete", "remove", "forget", "optout", "clear", "reset",
-            "send", "post", "put", "patch", "reply", "forward", "draft",
-            "disable", "enable", "start", "stop", "run", "execute", "cancel",
-            "move", "rename", "mark", "trash", "untrash", "restore", "dismiss",
-            "install", "uninstall", "trigger", "toggle", "apply", "commit",
-            "push", "sync", "upload", "invoke", "schedule", "approve", "reject",
-            "accept", "decline", "confirm", "grant", "revoke", "import", "export",
-        )
 
         private val CORE_WIDGETS = listOf(
             WidgetCatalogEntry(
