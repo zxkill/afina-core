@@ -241,7 +241,6 @@ class AssistantRuntime(val context: Context) {
     fun moduleStorage(moduleId: String, userId: String): dev.afina.core.integrations.ModuleStorage =
         moduleHost.storage(moduleId, userId)
 
-    fun weatherExtension(): WeatherExtension? = toolRuntime.module("weather")?.builtin as? WeatherExtension
     fun memoryExtension(): MemoryExtension? = toolRuntime.module("memory")?.builtin as? MemoryExtension
     private fun memoryExtensionFor(userId: String): MemoryExtension? =
         if (toolRuntime.isModuleEnabled(userId, "memory")) memoryExtension() else null

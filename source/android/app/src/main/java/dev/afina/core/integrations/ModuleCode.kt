@@ -86,25 +86,6 @@ interface ModuleLifecycle {
     fun stop()
 }
 
-interface WeatherExtension {
-    suspend fun snapshot(city: String): WeatherSnapshot
-}
-
-data class WeatherSnapshot(
-    val city: String,
-    val temperature: Int,
-    val feelsLike: Int?,
-    val condition: String,
-    val windMs: Int?,
-    val minToday: Int?,
-    val maxToday: Int?,
-    val precipitationChance: Int?,
-    val updatedAt: Long,
-    val latitude: Double,
-    val longitude: Double,
-    val text: String,
-)
-
 data class MemoryApplyResult(val recordId: String?, val action: String, val conflictId: String? = null, val reason: String = "")
 
 interface MemoryExtension {

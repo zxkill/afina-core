@@ -50,28 +50,6 @@ class IntentRouter(private val clock: () -> Long = { System.currentTimeMillis() 
         "петропавловск-камчатск" to "Asia/Kamchatka", "камчатк" to "Asia/Kamchatka",
     )
 
-    private val weatherCityAliases = linkedMapOf(
-        "магнитогорск" to "Магнитогорск",
-        "москв" to "Москва",
-        "санкт-петербург" to "Санкт-Петербург",
-        "петербург" to "Санкт-Петербург",
-        "питер" to "Санкт-Петербург",
-        "казан" to "Казань",
-        "сочи" to "Сочи",
-        "екатеринбург" to "Екатеринбург",
-        "новосибирск" to "Новосибирск",
-        "владивосток" to "Владивосток",
-        "ростов" to "Ростов-на-Дону",
-        "краснодар" to "Краснодар",
-        "самар" to "Самара",
-        "уфа" to "Уфа",
-        "челябинск" to "Челябинск",
-        "омск" to "Омск",
-        "красноярск" to "Красноярск",
-        "иркутск" to "Иркутск",
-        "якутск" to "Якутск",
-    )
-
     fun route(raw: String, zone: ZoneId = ZoneId.systemDefault()): RoutedIntent {
         val text = RussianText.normalize(raw)
         if (text.isBlank()) return RoutedIntent("clarify", null, 0.9f, reason = "empty")
@@ -98,7 +76,6 @@ class IntentRouter(private val clock: () -> Long = { System.currentTimeMillis() 
         val candidates = mutableListOf<RoutedIntent>()
         candidates += timeCandidates(text, zone)
         candidates += dateCandidates(text)
-        candidates += weatherCandidates(text)
         candidates += calcCandidate(text)
         candidates += shoppingCandidates(text, zone)
         candidates += reminderCandidates(text, zone)
@@ -205,25 +182,6 @@ class IntentRouter(private val clock: () -> Long = { System.currentTimeMillis() 
             out += RoutedIntent("date.weekday", "time", 0.94f, reason = "date_weekday")
         }
         return out
-    }
-
-    private fun weatherCandidates(t: String): List<RoutedIntent> {
-        if (!rx("(погод|прогноз\\s+погоды|какая\\s+погода|будет\\s+(дождь|снег)|сколько\\s+градусов|температура\\s+на\\s+улице|дождливо|солнечно)").containsMatchIn(t)) {
-            return emptyList()
-        }
-        if (rx("(перегрев|нагрев|температура\\s+(процессора|телефона|аккумулятора|батареи))").containsMatchIn(t) &&
-            !rx("(погод|улиц)").containsMatchIn(t)) return emptyList()
-        var city = Regex("(?:погод\\w*|прогноз\\w*|температур\\w*)[^,.!?]{0,40}?\\s+(?:в|во|для|по)\\s+([а-яёa-z][а-яёa-z\\- ]{1,40})")
-            .find(t)?.groupValues?.get(1)?.trim().orEmpty()
-        city = city.substringBefore(" сегодня").substringBefore(" сейчас").substringBefore(" завтра").trim()
-        val normalized = when {
-            weatherCityAliases.entries.firstOrNull { t.contains(it.key) }?.value != null ->
-                weatherCityAliases.entries.first { t.contains(it.key) }.value
-            city.isBlank() -> "Магнитогорск"
-            else -> city
-        }
-        return listOf(RoutedIntent("weather.now", "weather", 0.95f,
-            mapOf("city" to normalized), "weather_now"))
     }
 
     private fun calcCandidate(t: String): List<RoutedIntent> {
