@@ -30,6 +30,30 @@ class SignatureVerifierTest {
     }
 
     @Test
+    fun acceptsAnyKeyFromTheRotationList() {
+        val first = KeyPairGenerator.getInstance("Ed25519").generateKeyPair()
+        val second = KeyPairGenerator.getInstance("Ed25519").generateKeyPair()
+        val message = """{"manifestVersion":1,"id":"weather"}""".toByteArray()
+        val signature = Signature.getInstance("Ed25519").run {
+            initSign(second.private)
+            update(message)
+            sign()
+        }
+        val rawFirst = first.public.encoded.copyOfRange(first.public.encoded.size - 32, first.public.encoded.size)
+        val rawSecond = second.public.encoded.copyOfRange(second.public.encoded.size - 32, second.public.encoded.size)
+        val keys = "# official keys\n" + listOf(rawFirst, rawSecond).joinToString("\n") {
+            Base64.getEncoder().encodeToString(it)
+        }
+        assertTrue(
+            SignatureVerifier.verify(
+                keys,
+                message,
+                Base64.getEncoder().encodeToString(signature),
+            ),
+        )
+    }
+
+    @Test
     fun rejectsAnotherKeyAndTamperedManifest() {
         val first = KeyPairGenerator.getInstance("Ed25519").generateKeyPair()
         val second = KeyPairGenerator.getInstance("Ed25519").generateKeyPair()

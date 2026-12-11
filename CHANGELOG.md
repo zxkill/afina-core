@@ -3,6 +3,14 @@
 Все заметные изменения Афины Core. Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версии соответствуют тегам GitHub Releases.
 
+## [0.5.1] — 2026-12-11
+
+- Новый официальный ключ подписи модулей; старый остаётся доверенным.
+- Поддержка списка Ed25519-ключей в `public-key.txt`.
+- Модули 0.2.1: виджеты погоды, почты и памяти, название «Город» в настройках.
+- Каталог модулей обновлён на 0.2.1.
+- Схема БД и API не изменились.
+
 ## [0.5.0] — 2026-12-11
 
 - Кнопки действий виджетов: `actions`, `openPage`, tool-действия с подтверждением.
@@ -102,6 +110,7 @@
 - Автоматическая загрузка речевых моделей, Silero TTS и GigaAM ASR.
 - TLS-сопряжение, локальный HTTPS-сервер и API для клиентов.
 
+[0.5.1]: https://github.com/zxkill/afina-core/releases/tag/v0.5.1
 [0.5.0]: https://github.com/zxkill/afina-core/releases/tag/v0.5.0
 [0.4.4]: https://github.com/zxkill/afina-core/releases/tag/v0.4.4
 [0.4.3]: https://github.com/zxkill/afina-core/releases/tag/v0.4.3
