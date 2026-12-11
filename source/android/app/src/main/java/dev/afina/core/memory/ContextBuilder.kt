@@ -29,29 +29,30 @@ class ContextBuilder(
         // Voice recognition alone (DEVICE/VOICE assurance) is still blocked
         // above because it does not reach this branch.
         val userId = principal.userId ?: return ContextBundle("", emptyList(), listOf("no_user"))
+        val view = MemoryView(memoryExtension(userId), repo)
 
         val excluded = mutableListOf<String>()
         val items = mutableListOf<ContextItem>()
         val seen = mutableSetOf<String>()
-        val normalCloud = repo.getPolicy(userId, "personal", "NORMAL").second
-        val dialogueCloud = repo.getPolicy(userId, "personal", "DIALOGUE").second && normalCloud
-        val projectCloud = repo.getPolicy(userId, "personal", "PROJECT").second && normalCloud
+        val normalCloud = view.policy(userId, "personal", "NORMAL").second
+        val dialogueCloud = view.policy(userId, "personal", "DIALOGUE").second && normalCloud
+        val projectCloud = view.policy(userId, "personal", "PROJECT").second && normalCloud
         val profileCloud = normalCloud
         val conv = store.conversationForSession(request.sessionId, userId, request.deviceId)
         val recentDialogue = conv?.let { store.recentMessages(it, userId, 6) } ?: emptyList()
 
         fun cloudAllowed(space: String, sensitivity: MemorySensitivity, sourceId: String?): Boolean {
             if (purpose != "cloud") return true
-            val p = repo.getPolicy(userId, space, sensitivity.name)
+            val p = view.policy(userId, space, sensitivity.name)
             if (!p.first || !p.second) return false
             if (sensitivity != MemorySensitivity.NORMAL) return false
             if (space == "personal") {
                 if (sourceId != null) {
-                    val source = repo.getItem(sourceId) ?: return false
+                    val source = view.item(sourceId) ?: return false
                     if (source.ownerUserId != null && source.ownerUserId != userId) return false
                     if (!source.contextAllowed || !source.cloudAllowed) return false
                     if (source.sensitivity != MemorySensitivity.NORMAL) return false
-                    val sp = repo.getPolicy(userId, source.space, source.sensitivity.name)
+                    val sp = view.policy(userId, source.space, source.sensitivity.name)
                     if (!sp.first || !sp.second) return false
                 }
             }
@@ -100,10 +101,10 @@ class ContextBuilder(
             }
 
             // Profile attributes must still be allowed through their source record.
-            for (a in repo.listAttributes(userId).take(12)) {
+            for (a in view.attributes(userId).take(12)) {
                 if (purpose == "cloud") {
                     if (!profileCloud || a.confidence < 0.55f) { excluded += "profile_cloud_disabled:${a.id}"; continue }
-                    val source = a.sourceRecordId?.let { repo.getItem(it) }
+                    val source = a.sourceRecordId?.let { view.item(it) }
                     if (source == null) { excluded += "profile_source_missing:${a.id}"; continue }
                     if (!source.contextAllowed || !source.cloudAllowed || source.sensitivity != MemorySensitivity.NORMAL) {
                         excluded += "profile_source_policy:${a.id}"
@@ -113,7 +114,7 @@ class ContextBuilder(
                         excluded += "profile_sensitive:${a.id}"
                         continue
                     }
-                    val sp = repo.getPolicy(userId, source.space, source.sensitivity.name)
+                    val sp = view.policy(userId, source.space, source.sensitivity.name)
                     if (!sp.first || !sp.second) { excluded += "profile_policy:${a.id}"; continue }
                 }
                 val key = "profile:${a.key}:${a.value}"
@@ -124,18 +125,18 @@ class ContextBuilder(
             }
 
             // Active projects have their own cloud policy and source-memory restriction.
-            for (p in repo.listProjects(userId).filter { it.status == "active" }.take(4)) {
+            for (p in view.projects(userId).filter { it.status == "active" }.take(4)) {
                 if (purpose == "cloud") {
                     if (!projectCloud) { excluded += "project_cloud_disabled:${p.id}"; continue }
-                    val sourceId = repo.projectSourceRecord(p.id)
+                    val sourceId = view.projectSourceRecord(p.id)
                     if (sourceId == null) { excluded += "project_source_missing:${p.id}"; continue }
-                    val source = repo.getItem(sourceId)
+                    val source = view.item(sourceId)
                     if (source == null || !source.contextAllowed || !source.cloudAllowed ||
                         source.sensitivity != MemorySensitivity.NORMAL) {
                         excluded += "project_source_policy:${p.id}"
                         continue
                     }
-                    val sp = repo.getPolicy(userId, source.space, source.sensitivity.name)
+                    val sp = view.policy(userId, source.space, source.sensitivity.name)
                     if (!sp.first || !sp.second) { excluded += "project_policy:${p.id}"; continue }
                     if (!MemoryPrivacyFilter.safeForCloud("${p.name} ${p.goal} ${p.description}")) {
                         excluded += "project_sensitive:${p.id}"
@@ -150,7 +151,7 @@ class ContextBuilder(
             }
 
             // Summaries are derived from conversation text and require dialogue policy.
-            for (s in repo.listSummariesDetailed(userId, 2)) {
+            for (s in view.summaries(userId, 2)) {
                 val convId = s.first
                 if (purpose == "cloud" && (!dialogueCloud || store.getSetting("memory_optout:$convId") == "1")) {
                     excluded += "summary_cloud_disabled:$convId"

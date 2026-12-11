@@ -7,6 +7,8 @@ import dev.afina.core.llm.LlmGateway
 import dev.afina.core.memory.MemoryCandidate
 import dev.afina.core.memory.MemoryItem
 import dev.afina.core.memory.MemoryRepository
+import dev.afina.core.memory.ProfileAttribute
+import dev.afina.core.memory.ProjectItem
 import dev.afina.core.memory.RetrievedMemory
 import dev.afina.core.observability.MetricsRegistry
 import dev.afina.core.security.PermissionManager
@@ -108,6 +110,13 @@ data class MemoryApplyResult(val recordId: String?, val action: String, val conf
 
 interface MemoryExtension {
     val embeddingId: String
+
+    /**
+     * True when the module owns the memory repository. Until then the core
+     * keeps its legacy repository as a fallback for old module packages.
+     */
+    val ownsRepository: Boolean get() = false
+
     fun apply(userId: String, candidate: MemoryCandidate): MemoryApplyResult
     fun resolveConflict(userId: String, conflictId: String, keep: String): MemoryApplyResult
     fun enqueue(userId: String, conversationId: String): String?
@@ -116,6 +125,15 @@ interface MemoryExtension {
     suspend fun indexAll(userId: String, space: String)
     suspend fun search(userId: String, query: String, space: String, limit: Int,
                        includeFamily: Boolean = false, now: Long = System.currentTimeMillis()): List<RetrievedMemory>
+
+    // Repository contract for modules that set ownsRepository = true.
+    fun item(id: String): MemoryItem? = null
+    fun attributes(userId: String): List<ProfileAttribute> = emptyList()
+    fun projects(userId: String): List<ProjectItem> = emptyList()
+    fun projectSourceRecord(projectId: String): String? = null
+    fun policy(userId: String, space: String, category: String): Triple<Boolean, Boolean, Boolean> =
+        Triple(false, false, false)
+    fun summaries(userId: String, limit: Int): List<Triple<String, String, String>> = emptyList()
 }
 
 internal class ModuleCodeLoader(private val host: ModuleHost) {
