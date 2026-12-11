@@ -1,5 +1,3 @@
-# Official module signing keys, one per line. Keep the old key while
-# already installed modules are still signed with it; add the new key before
-# publishing modules signed with it.
-7hJu/3iI4LKdZhNNfJDVAqJssNkPQkbiG9KpDMK4vz0=
+# Official module signing key. Old keys are removed once every installed
+# module is re-signed with the current key.
 d0yzQvCjF+mPd9/Ur+NrtUJzuZ//DpTg5ISzpK8JkSQ=
