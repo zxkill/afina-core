@@ -63,6 +63,9 @@ class DashboardRepository(private val store: CoreStore) {
         if (clean.isNotBlank()) store.renameDashboardScreen(userId, screenId, clean)
     }
 
+    fun moveScreen(userId: String, screenId: String, delta: Int): Boolean =
+        store.moveDashboardScreen(userId, screenId, delta)
+
     fun deleteScreen(userId: String, screenId: String): Boolean {
         val screens = screens(userId)
         if (screens.size <= 1) return false

@@ -114,6 +114,14 @@ fun DashboardWidgets(
 
     fun refresh() { reloadKey++ }
 
+    fun moveScreen(delta: Int) {
+        val sid = selected ?: return
+        scope.launch {
+            val moved = withContext(Dispatchers.IO) { repo.moveScreen(userId, sid, delta) }
+            if (moved) refresh()
+        }
+    }
+
     suspend fun executeAction(row: DashboardWidgetRow, action: WidgetAction, confirmed: Boolean) {
         val result = withContext(Dispatchers.IO) {
             runtime.widgets.runAction(userId, row, action, confirmed)
@@ -171,6 +179,10 @@ fun DashboardWidgets(
                 }
             }
             if (edit) {
+                if (screens.size > 1) {
+                    TextButton(onClick = { moveScreen(-1) }) { Text("←", fontSize = 13.sp) }
+                    TextButton(onClick = { moveScreen(1) }) { Text("→", fontSize = 13.sp) }
+                }
                 TextButton(onClick = {
                     scope.launch {
                         val screen = withContext(Dispatchers.IO) { repo.addScreen(userId) }

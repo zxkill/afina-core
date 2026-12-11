@@ -1576,6 +1576,26 @@ class CoreStore(context: Context) : SQLiteOpenHelper(context, "core.db", null, 8
             "user_id=? AND screen_id=?", arrayOf(userId, screenId))
     }
 
+    fun moveDashboardScreen(userId: String, screenId: String, delta: Int): Boolean {
+        val rows = listDashboardScreens(userId).toMutableList()
+        val index = rows.indexOfFirst { it.screenId == screenId }
+        val target = index + delta
+        if (index < 0 || target !in rows.indices) return false
+        val item = rows.removeAt(index)
+        rows.add(target, item)
+        writableDatabase.beginTransaction()
+        try {
+            rows.forEachIndexed { position, row ->
+                writableDatabase.update("dashboard_screens", ContentValues().apply { put("position", position) },
+                    "user_id=? AND screen_id=?", arrayOf(userId, row.screenId))
+            }
+            writableDatabase.setTransactionSuccessful()
+        } finally {
+            writableDatabase.endTransaction()
+        }
+        return true
+    }
+
     fun deleteDashboardScreen(userId: String, screenId: String) {
         writableDatabase.beginTransaction()
         try {

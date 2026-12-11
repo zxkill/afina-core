@@ -265,6 +265,9 @@ class WidgetService(private val runtime: AssistantRuntime) {
                 title = entry.title,
                 lines = lines,
                 accent = WidgetAccent.NEUTRAL,
+                actions = listOf(
+                    WidgetAction("refresh", "Обновить", tool = toolName, args = args),
+                ),
                 updatedAt = System.currentTimeMillis(),
             )
         }
