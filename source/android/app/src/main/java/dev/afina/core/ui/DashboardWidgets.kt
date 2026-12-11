@@ -27,6 +27,7 @@ import dev.afina.core.app.AssistantRuntime
 import dev.afina.core.i18n.AppLanguage
 import dev.afina.core.integrations.ModuleManifests
 import dev.afina.core.integrations.WidgetAccent
+import dev.afina.core.integrations.WidgetAction
 import dev.afina.core.integrations.WidgetCatalogEntry
 import dev.afina.core.integrations.WidgetPayload
 import dev.afina.core.integrations.WidgetSize
@@ -52,6 +53,12 @@ private fun accentColor(accent: WidgetAccent): Color = when (accent) {
     WidgetAccent.NEUTRAL -> WMuted
 }
 
+private data class ActionPrompt(
+    val title: String,
+    val message: String,
+    val onConfirm: (() -> Unit)? = null,
+)
+
 private fun entryFor(list: List<WidgetCatalogEntry>, row: DashboardWidgetRow): WidgetCatalogEntry? =
     list.firstOrNull { entry ->
         when (row.kind) {
@@ -67,6 +74,7 @@ fun DashboardWidgets(
     runtime: AssistantRuntime,
     userId: String,
     modifier: Modifier = Modifier,
+    onOpenPage: (String) -> Unit = {},
 ) {
     val repo = runtime.dashboard
     val scope = rememberCoroutineScope()
@@ -78,6 +86,7 @@ fun DashboardWidgets(
     var addOpen by remember { mutableStateOf(false) }
     var settingsRow by remember { mutableStateOf<DashboardWidgetRow?>(null) }
     var screenDialog by remember { mutableStateOf(false) }
+    var actionPrompt by remember { mutableStateOf<ActionPrompt?>(null) }
     var reloadKey by remember { mutableIntStateOf(0) }
     var tick by remember { mutableIntStateOf(0) }
 
@@ -104,6 +113,32 @@ fun DashboardWidgets(
     }
 
     fun refresh() { reloadKey++ }
+
+    suspend fun executeAction(row: DashboardWidgetRow, action: WidgetAction, confirmed: Boolean) {
+        val result = withContext(Dispatchers.IO) {
+            runtime.widgets.runAction(userId, row, action, confirmed)
+        }
+        if (result.needsConfirmation && !confirmed) {
+            actionPrompt = ActionPrompt(
+                title = action.label,
+                message = result.confirmationPrompt ?: result.text,
+                onConfirm = { scope.launch { executeAction(row, action, true) } },
+            )
+        } else {
+            actionPrompt = ActionPrompt(action.label, result.text)
+            refresh()
+        }
+    }
+
+    fun runAction(row: DashboardWidgetRow, action: WidgetAction) {
+        val page = action.openPage
+        if (!page.isNullOrBlank()) {
+            onOpenPage(page)
+            return
+        }
+        if (action.tool.isNullOrBlank()) return
+        scope.launch { executeAction(row, action, false) }
+    }
 
     Column(modifier.fillMaxSize()) {
         Row(
@@ -172,6 +207,7 @@ fun DashboardWidgets(
                                 onResize = { resize(scope, repo, userId, first, ::refresh) },
                                 onSettings = { settingsRow = first },
                                 onRemove = { remove(scope, repo, userId, first, ::refresh) },
+                                onAction = { action -> runAction(first, action) },
                             )
                             WidgetCard(
                                 runtime, userId, second, available, edit, tick, Modifier.weight(1f),
@@ -179,6 +215,7 @@ fun DashboardWidgets(
                                 onResize = { resize(scope, repo, userId, second, ::refresh) },
                                 onSettings = { settingsRow = second },
                                 onRemove = { remove(scope, repo, userId, second, ::refresh) },
+                                onAction = { action -> runAction(second, action) },
                             )
                         }
                         i += 2
@@ -189,6 +226,7 @@ fun DashboardWidgets(
                             onResize = { resize(scope, repo, userId, first, ::refresh) },
                             onSettings = { settingsRow = first },
                             onRemove = { remove(scope, repo, userId, first, ::refresh) },
+                            onAction = { action -> runAction(first, action) },
                         )
                         i++
                     }
@@ -263,6 +301,28 @@ fun DashboardWidgets(
             },
         )
     }
+
+    actionPrompt?.let { prompt ->
+        AlertDialog(
+            onDismissRequest = { actionPrompt = null },
+            title = { Text(prompt.title) },
+            text = { Text(prompt.message) },
+            confirmButton = {
+                TextButton(onClick = {
+                    actionPrompt = null
+                    prompt.onConfirm?.invoke()
+                }) {
+                    Text(
+                        if (prompt.onConfirm != null) AppLanguage.t("Подтвердить", "Confirm")
+                        else "OK",
+                    )
+                }
+            },
+            dismissButton = if (prompt.onConfirm != null) {
+                { TextButton(onClick = { actionPrompt = null }) { Text("Отмена") } }
+            } else null,
+        )
+    }
 }
 
 private fun move(
@@ -323,6 +383,7 @@ private fun WidgetCard(
     onResize: () -> Unit,
     onSettings: () -> Unit,
     onRemove: () -> Unit,
+    onAction: (WidgetAction) -> Unit,
 ) {
     val entry = entryFor(available, row)
     var payload by remember(row.instanceId, row.size, row.settingsJson) {
@@ -340,6 +401,9 @@ private fun WidgetCard(
         WidgetSize.MEDIUM -> 170.dp
         WidgetSize.LARGE -> 230.dp
     }
+    val headerTitle = (payload as? WidgetPayload.Card)?.title?.takeIf { it.isNotBlank() }
+        ?: entry?.title
+        ?: AppLanguage.translate(row.widgetId ?: "Виджет")
     Column(
         modifier
             .heightIn(min = minHeight)
@@ -349,7 +413,7 @@ private fun WidgetCard(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                entry?.title ?: AppLanguage.translate(row.widgetId ?: "Виджет"),
+                headerTitle,
                 color = WMuted,
                 fontSize = 10.sp,
                 letterSpacing = 1.sp,
@@ -405,6 +469,32 @@ private fun WidgetCard(
                         fontSize = if (size == WidgetSize.SMALL) 9.sp else 11.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (!edit) {
+                    p.actions.take(3).takeIf { it.isNotEmpty() }?.let { actions ->
+                        Spacer(Modifier.height(4.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                            actions.forEach { action ->
+                                TextButton(
+                                    onClick = { onAction(action) },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                    modifier = Modifier.height(28.dp),
+                                ) {
+                                    Text(action.label, fontSize = 10.sp, color = accentColor(p.accent))
+                                }
+                            }
+                        }
+                    }
+                }
+                p.updatedAt?.let { at ->
+                    Spacer(Modifier.height(4.dp))
+                    val time = java.text.SimpleDateFormat("HH:mm", AppLanguage.locale())
+                        .format(java.util.Date(at))
+                    Text(
+                        "${AppLanguage.t("обновлено", "updated")} $time",
+                        color = WMuted,
+                        fontSize = 8.sp,
                     )
                 }
             }

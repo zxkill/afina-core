@@ -131,5 +131,7 @@ data class WidgetCatalogEntry(
     val defaultSize: WidgetSize = WidgetSize.MEDIUM,
     val refreshSec: Int = 900,
     val settingsSchema: JsonElement? = null,
+    /** Manifest defaults, merged under the per-instance settings. */
+    val defaultArgs: JsonObject = JsonObject(emptyMap()),
     val permissions: List<String> = emptyList(),
 )

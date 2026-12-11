@@ -1,7 +1,9 @@
 package dev.afina.core.dashboard
 
 import dev.afina.core.app.AssistantRuntime
+import dev.afina.core.integrations.ToolCallResult
 import dev.afina.core.integrations.WidgetAccent
+import dev.afina.core.integrations.WidgetAction
 import dev.afina.core.integrations.WidgetCatalogEntry
 import dev.afina.core.integrations.WidgetContext
 import dev.afina.core.integrations.WidgetManifest
@@ -95,6 +97,7 @@ class WidgetService(private val runtime: AssistantRuntime) {
             defaultSize = WidgetSize.from(widget.defaultSize),
             refreshSec = widget.refreshSec,
             settingsSchema = widget.settings ?: tool?.args,
+            defaultArgs = widget.args,
             permissions = widget.permissions,
         )
     }
@@ -141,6 +144,7 @@ class WidgetService(private val runtime: AssistantRuntime) {
                         "${dev.afina.core.i18n.AppLanguage.t("Очередь", "Queue")}: $queue",
                     ),
                     accent = if (queue == 0) WidgetAccent.MINT else WidgetAccent.AMBER,
+                    actions = listOf(WidgetAction("journal", "Журнал", openPage = "journal")),
                     updatedAt = System.currentTimeMillis(),
                 )
             }
@@ -219,7 +223,7 @@ class WidgetService(private val runtime: AssistantRuntime) {
                         instanceId = row.instanceId,
                         userId = userId,
                         size = WidgetSize.from(row.size),
-                        settings = parseObject(row.settingsJson),
+                        settings = mergeWidgetArgs(entry.defaultArgs, row.settingsJson),
                         moduleSettings = runtime.store.getUserIntegration(userId, module.manifest.id)
                             ?.settingsJson?.let { parseObject(it) } ?: JsonObject(emptyMap()),
                         secrets = runtime.store.loadIntegrationSecrets(userId, module.manifest.id)
@@ -241,7 +245,7 @@ class WidgetService(private val runtime: AssistantRuntime) {
     ): RenderedWidget {
         val moduleId = entry.moduleId ?: return RenderedWidget(WidgetPayload.Error("Нет модуля"), 60)
         val toolName = entry.toolName ?: return RenderedWidget(WidgetPayload.Error("Нет инструмента"), 60)
-        val args = parseObject(row.settingsJson)
+        val args = mergeWidgetArgs(entry.defaultArgs, row.settingsJson)
         val result = runtime.toolRuntime.execute(
             principal = principal(userId),
             toolId = "$moduleId:$toolName",
@@ -265,6 +269,35 @@ class WidgetService(private val runtime: AssistantRuntime) {
             )
         }
         return RenderedWidget(payload, entry.refreshSec)
+    }
+
+    /**
+     * Runs a user-tapped widget action. The action names a tool of the widget's
+     * own module; permissions, confirmation and audit stay in ToolRuntime.
+     */
+    suspend fun runAction(
+        userId: String,
+        row: DashboardWidgetRow,
+        action: WidgetAction,
+        confirmed: Boolean = false,
+    ): ToolCallResult {
+        val moduleId = row.moduleId
+            ?: return ToolCallResult.failure("action_unavailable", "У виджета нет модуля.")
+        val tool = action.tool?.trim().orEmpty()
+        if (tool.isBlank()) {
+            return ToolCallResult.failure("action_unavailable", "Действие не привязано к инструменту.")
+        }
+        return runtime.toolRuntime.execute(
+            principal = principal(userId),
+            toolId = "$moduleId:$tool",
+            args = action.args,
+            requestId = "widget_action_" + UUID.randomUUID(),
+            request = null,
+            sessionId = null,
+            intent = null,
+            confirmed = confirmed,
+            cloudTarget = false,
+        )
     }
 
     private fun principal(userId: String): AuthenticatedPrincipal {
@@ -312,4 +345,14 @@ class WidgetService(private val runtime: AssistantRuntime) {
             ),
         )
     }
+}
+
+/** Per-instance settings override the defaults declared by the manifest. */
+internal fun mergeWidgetArgs(defaults: JsonObject, settingsJson: String?): JsonObject {
+    val override = settingsJson?.takeIf { it.isNotBlank() }?.let {
+        runCatching {
+            dev.afina.core.integrations.ModuleManifests.json.parseToJsonElement(it) as JsonObject
+        }.getOrNull()
+    } ?: JsonObject(emptyMap())
+    return JsonObject(defaults + override)
 }

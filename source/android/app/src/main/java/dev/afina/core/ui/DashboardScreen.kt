@@ -255,7 +255,7 @@ private fun ActiveScene(
                         battery = battery,
                         onOpenPanel = onOpenPanel,
                     )
-                    ScenePage.WIDGETS -> WidgetsPage(runtime = runtime)
+                    ScenePage.WIDGETS -> WidgetsPage(runtime = runtime, onOpenPanel = onOpenPanel)
                     ScenePage.ACTIVITY -> ActivityPage(dash, state, onOpenPanel)
                 }
             }
@@ -424,14 +424,22 @@ private fun ActivityList(traces: List<RequestTrace>, onOpenPanel: (String?, Stri
 // ------------------------------------------------------------------ widgets
 
 @Composable
-private fun WidgetsPage(runtime: AssistantRuntime) {
+private fun WidgetsPage(
+    runtime: AssistantRuntime,
+    onOpenPanel: (String?, String?) -> Unit,
+) {
     val userId = runtime.currentUser()?.userId ?: runtime.adminUser()?.userId
     if (userId.isNullOrBlank()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text("Сначала создайте владельца", color = TextMuted, fontSize = 13.sp)
         }
     } else {
-        DashboardWidgets(runtime, userId, Modifier.fillMaxSize())
+        DashboardWidgets(
+            runtime = runtime,
+            userId = userId,
+            onOpenPage = { page -> onOpenPanel(page, null) },
+            modifier = Modifier.fillMaxSize(),
+        )
     }
 }
 
