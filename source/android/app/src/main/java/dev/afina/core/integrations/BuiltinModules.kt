@@ -10,6 +10,8 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import java.time.ZoneId
 import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 fun JsonObject.stringArg(name: String): String? =
     (this[name] as? JsonPrimitive)?.takeIf { it.isString }?.content
@@ -128,10 +130,18 @@ class TimeModule(private val now: () -> ZonedDateTime = { ZonedDateTime.now() })
                 ZoneId.of("UTC")
             }
             val at = now().withZoneSameInstant(zone)
+            val locale = runCatching { Locale.forLanguageTag(context.locale) }
+                .getOrDefault(Locale("ru", "RU"))
+            val subtitle = if (locale.language == "ru") {
+                "${TimeFormatting.weekday(at)}, ${TimeFormatting.date(at)}"
+            } else {
+                at.format(DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy", locale))
+                    .replaceFirstChar { it.uppercase(locale) }
+            }
             WidgetPayload.Card(
                 title = "Время",
                 value = TimeFormatting.time(at),
-                subtitle = "${TimeFormatting.weekday(at)}, ${TimeFormatting.date(at)}",
+                subtitle = subtitle,
                 accent = WidgetAccent.MINT,
                 updatedAt = at.toInstant().toEpochMilli(),
             )
