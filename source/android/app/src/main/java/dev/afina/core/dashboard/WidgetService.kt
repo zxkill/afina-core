@@ -125,10 +125,13 @@ class WidgetService(private val runtime: AssistantRuntime) {
                 val devices = runtime.store.listDevices().size
                 val queue = runtime.store.listTasks(null, null, activeOnly = true).size
                 WidgetPayload.Card(
-                    title = "Сервер",
+                    title = dev.afina.core.i18n.AppLanguage.t("Сервер", "Server"),
                     value = if (queue == 0) "OK" else "$queue",
-                    subtitle = "Версия ${runtime.version}",
-                    lines = listOf("Устройства: $devices", "Очередь: $queue"),
+                    subtitle = "${dev.afina.core.i18n.AppLanguage.t("Версия", "Version")} ${runtime.version}",
+                    lines = listOf(
+                        "${dev.afina.core.i18n.AppLanguage.t("Устройства", "Devices")}: $devices",
+                        "${dev.afina.core.i18n.AppLanguage.t("Очередь", "Queue")}: $queue",
+                    ),
                     accent = if (queue == 0) WidgetAccent.MINT else WidgetAccent.AMBER,
                     updatedAt = System.currentTimeMillis(),
                 )
@@ -140,37 +143,49 @@ class WidgetService(private val runtime: AssistantRuntime) {
         return RenderedWidget(payload, 60)
     }
 
-    private fun updateWidget(): WidgetPayload.Card = when (val state = runtime.updates.state.value) {
-        is UpdateState.Available -> WidgetPayload.Card(
-            "Обновления", value = "v${state.release.versionName}",
-            subtitle = "Доступно обновление", accent = WidgetAccent.BLUE,
-        )
-        is UpdateState.Downloading -> WidgetPayload.Card(
-            "Обновления", value = "${state.percent}%", subtitle = "Скачивание",
-            progress = state.percent / 100f, accent = WidgetAccent.BLUE,
-        )
-        is UpdateState.Ready -> WidgetPayload.Card(
-            "Обновления", value = "v${state.release.versionName}",
-            subtitle = "Готово к установке", accent = WidgetAccent.MINT,
-        )
-        is UpdateState.Failed -> WidgetPayload.Card(
-            "Обновления", value = "!", subtitle = state.detail.take(80), accent = WidgetAccent.CORAL,
-        )
-        UpdateState.Current, UpdateState.NoRelease -> WidgetPayload.Card(
-            "Обновления", value = "OK", subtitle = "Установлена последняя версия",
-            accent = WidgetAccent.MINT,
-        )
-        else -> WidgetPayload.Card("Обновления", value = "…", subtitle = "Проверка")
+    private fun updateWidget(): WidgetPayload.Card {
+        val title = dev.afina.core.i18n.AppLanguage.t("Обновления", "Updates")
+        return when (val state = runtime.updates.state.value) {
+            is UpdateState.Available -> WidgetPayload.Card(
+                title, value = "v${state.release.versionName}",
+                subtitle = dev.afina.core.i18n.AppLanguage.t("Доступно обновление", "Update available"),
+                accent = WidgetAccent.BLUE,
+            )
+            is UpdateState.Downloading -> WidgetPayload.Card(
+                title, value = "${state.percent}%",
+                subtitle = dev.afina.core.i18n.AppLanguage.t("Скачивание", "Downloading"),
+                progress = state.percent / 100f, accent = WidgetAccent.BLUE,
+            )
+            is UpdateState.Ready -> WidgetPayload.Card(
+                title, value = "v${state.release.versionName}",
+                subtitle = dev.afina.core.i18n.AppLanguage.t("Готово к установке", "Ready to install"),
+                accent = WidgetAccent.MINT,
+            )
+            is UpdateState.Failed -> WidgetPayload.Card(
+                title, value = "!", subtitle = state.detail.take(80), accent = WidgetAccent.CORAL,
+            )
+            UpdateState.Current, UpdateState.NoRelease -> WidgetPayload.Card(
+                title, value = "OK",
+                subtitle = dev.afina.core.i18n.AppLanguage.t("Установлена последняя версия", "Latest version installed"),
+                accent = WidgetAccent.MINT,
+            )
+            else -> WidgetPayload.Card(
+                title, value = "…",
+                subtitle = dev.afina.core.i18n.AppLanguage.t("Проверка", "Checking"),
+            )
+        }
     }
 
     private fun reminderWidget(userId: String): WidgetPayload {
         val task = runtime.store.listTasks(userId, "reminder", activeOnly = true).firstOrNull()
-            ?: return WidgetPayload.Empty("Напоминаний нет")
+            ?: return WidgetPayload.Empty(
+                dev.afina.core.i18n.AppLanguage.t("Напоминаний нет", "No reminders"),
+            )
         val text = runCatching {
             Json.parseToJsonElement(task.payload).jsonObject["text"]?.jsonPrimitive?.contentOrNull
         }.getOrNull().orEmpty()
         return WidgetPayload.Card(
-            "Напоминание",
+            dev.afina.core.i18n.AppLanguage.t("Напоминание", "Reminder"),
             value = formatTime(task.scheduledAt),
             subtitle = text.take(100),
             accent = WidgetAccent.AMBER,
