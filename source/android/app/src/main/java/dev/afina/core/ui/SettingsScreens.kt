@@ -132,7 +132,6 @@ fun SettingsDetailScreen(
                 "integrations" -> IntegrationsPanelScreen(api, message)
                 "catalog" -> ModuleCatalogScreen(api) { onNavigate("integrations") }
                 "phone_permissions" -> PhonePermissionsScreen()
-                "memory" -> MemoryScreen(api, message)
                 "chat" -> ChatScreen(runtime, api, onRequestMic, message)
                 else -> Text("Раздел не найден")
             }

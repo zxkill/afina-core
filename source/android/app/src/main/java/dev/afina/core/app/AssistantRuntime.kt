@@ -11,7 +11,6 @@ import android.os.SystemClock
 import dev.afina.core.TlsProxy
 import dev.afina.core.events.EventBus
 import dev.afina.core.llm.LlmGateway
-import dev.afina.core.memory.MemoryService
 import dev.afina.core.model.*
 import dev.afina.core.observability.MetricsRegistry
 import dev.afina.core.observability.RequestTraceStore
@@ -64,10 +63,8 @@ class AssistantRuntime(val context: Context) {
     val auth = AuthService(store)
     val permissions = PermissionManager()
     val router = IntentRouter()
-    val memory = MemoryService(store) { userId -> memoryView(userId) }
+    val conversation = dev.afina.core.chat.ConversationService(store)
     val llm = LlmGateway(store, metrics)
-    val contextBuilder = dev.afina.core.memory.ContextBuilder(store, ::memoryExtensionFor)
-    val memoryBackup = dev.afina.core.memory.MemoryBackupService(store) { userId -> memoryView(userId) }
     val speech = SpeechService(context, store, metrics)
     private val speechModels = dev.afina.core.setup.SpeechModels(context)
     val speechPreparation = speechModels.state
@@ -292,8 +289,7 @@ class AssistantRuntime(val context: Context) {
         skills = skills,
         tools = tools,
         permissions = permissions,
-        memory = memory,
-        contextBuilder = contextBuilder,
+        conversation = conversation,
         memoryExtension = ::memoryExtensionFor,
         agentRuntime = agentRuntime,
         web = web,

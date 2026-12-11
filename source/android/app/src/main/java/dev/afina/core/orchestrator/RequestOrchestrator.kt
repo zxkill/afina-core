@@ -2,7 +2,7 @@
 
 import dev.afina.core.events.EventBus
 import dev.afina.core.llm.*
-import dev.afina.core.memory.MemoryService
+import dev.afina.core.chat.ConversationService
 import dev.afina.core.model.*
 import dev.afina.core.observability.MetricsRegistry
 import dev.afina.core.observability.StructuredLog
@@ -52,8 +52,7 @@ class RequestOrchestrator(
     private val skills: SkillRegistry,
     private val tools: ToolRegistry,
     private val permissions: PermissionManager,
-    private val memory: MemoryService,
-    private val contextBuilder: dev.afina.core.memory.ContextBuilder,
+    private val conversation: ConversationService,
     private val memoryExtension: (String) -> dev.afina.core.integrations.MemoryExtension? = { null },
     private val agentRuntime: dev.afina.core.agent.AgentRuntime? = null,
     private val web: dev.afina.core.web.WebService? = null,
@@ -390,8 +389,9 @@ class RequestOrchestrator(
             "Не утверждай, что действие выполнено, пока ядро не подтвердило выполнение. " +
             "Локальные команды выполняет ядро, а не ты."
         val mode = llm.normalizedMode()
-        val bundle = contextBuilder.build(request, "cloud",
-            maxChars = if (mode == "economy") 1_200 else 2_400)
+        val bundle = dev.afina.core.memory.ContextBundle(
+            "", emptyList(), listOf("memory_context_disabled"),
+        )
         val systemFull = system
         val safeContent = dev.afina.core.memory.MemoryPrivacyFilter.redact(request.content)
         if (!dev.afina.core.memory.MemoryPrivacyFilter.safeForCloud(request.content)) {
@@ -460,7 +460,7 @@ class RequestOrchestrator(
     ): CoreResult {
         if (outcome.storeConversation) {
             try {
-                val conv = memory.saveTurn(request, request.content, outcome.text)
+                val conv = conversation.saveTurn(request, request.content, outcome.text)
                 if (conv != null && request.effectiveUserId != null) {
                     memoryExtension(request.effectiveUserId)?.enqueue(request.effectiveUserId, conv)
                 }
