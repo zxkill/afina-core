@@ -66,7 +66,7 @@ class IntentRouter(private val clock: () -> Long = { System.currentTimeMillis() 
                 "memory_remember")
         }
 
-        // A request to recall the conversation is not a reminder. Keep it in the
+        // A request to recall the conversation stays in the
         // cloud/agent path so recent dialogue and memory are available.
         if (rx("(что мы обсуждали|о ч[её]м мы говорили|что я говорил|наш разговор|предыдущ\\w* (тему|разговор)|восстанови контекст)").containsMatchIn(text)) {
             return RoutedIntent("llm.dialog", "llm", 0.82f,
@@ -205,7 +205,7 @@ class IntentRouter(private val clock: () -> Long = { System.currentTimeMillis() 
         return emptyList()
     }
 
-    fun parseReminderTime(t: String, zone: ZoneId): Pair<Long, String>? {
+    fun parseEventTime(t: String, zone: ZoneId): Pair<Long, String>? {
         val now = ZonedDateTime.now(zone).withNano(0)
         val lower = RussianNumberWords.replace(t)
 
@@ -392,7 +392,7 @@ class IntentRouter(private val clock: () -> Long = { System.currentTimeMillis() 
         Regex("(?:создай|добавь|запланируй|поставь)\\s+(?:мне\\s+)?(?:встречу|событие|в\\s+календарь)(?:\\s+с)?\\s+(.+)")
             .find(t)?.let { m ->
                 val rest = m.groupValues[1].trim()
-                val parsed = parseReminderTime(rest, zone)
+                val parsed = parseEventTime(rest, zone)
                 val start = parsed?.first ?: ZonedDateTime.now(zone).plusDays(1)
                     .withHour(10).withMinute(0).withSecond(0).withNano(0)
                     .toInstant().toEpochMilli()

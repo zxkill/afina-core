@@ -2207,8 +2207,6 @@ private fun toolLabel(name: String): String = when (name) {
     "Current time" -> "текущее время"
     "Current date" -> "текущая дата"
     "Calculator" -> "калькулятор"
-    "Shopping list" -> "список покупок"
-    "Schedule reminder" -> "напоминание"
     "Device status" -> "диагностика"
     "Device control" -> "управление устройством"
     else -> name

@@ -374,7 +374,7 @@ data class ClientToolResultResponse(val accepted: Boolean, val duplicate: Boolea
 @Serializable
 data class ClientTaskDto(
     val taskId: String,
-    val type: String = "reminder",
+    val type: String = "task",
     val payload: JsonElement? = null,
     val triggerAt: Long = 0,
     val status: String = "pending",

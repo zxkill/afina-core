@@ -110,8 +110,6 @@ class CoreStore(context: Context) : SQLiteOpenHelper(context, "core.db", null, 8
         db.execSQL("CREATE TABLE sessions(session_id TEXT PRIMARY KEY, device_id TEXT, user_id TEXT, auth_level TEXT, identity_status TEXT, created_at INTEGER, last_seen INTEGER, expires_at INTEGER)")
         db.execSQL("CREATE TABLE conversations(conversation_id TEXT PRIMARY KEY, session_id TEXT, user_id TEXT, created_at INTEGER, updated_at INTEGER)")
         db.execSQL("CREATE TABLE messages(message_id TEXT PRIMARY KEY, conversation_id TEXT, role TEXT, content BLOB, created_at INTEGER)")
-        db.execSQL("CREATE TABLE memory_spaces(space_id TEXT PRIMARY KEY, kind TEXT, owner_user_id TEXT, name TEXT, created_at INTEGER)")
-        db.execSQL("CREATE TABLE memory_records(record_id TEXT PRIMARY KEY, space_id TEXT, owner_user_id TEXT, type TEXT, content BLOB, source TEXT, confidence REAL, created_at INTEGER, updated_at INTEGER, expires_at INTEGER, status TEXT, version INTEGER, record_key TEXT, valid_from INTEGER, valid_to INTEGER, last_verified INTEGER, salience REAL DEFAULT 0.5, sensitivity TEXT DEFAULT 'normal', origin TEXT DEFAULT 'user_stated', context_allowed INTEGER DEFAULT 1, cloud_allowed INTEGER DEFAULT 1, structured BLOB, source_id TEXT)")
         db.execSQL("CREATE TABLE speaker_templates(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT, model TEXT, vector BLOB, created_at INTEGER)")
         db.execSQL("CREATE TABLE tasks(task_id TEXT PRIMARY KEY, owner_user_id TEXT, type TEXT, payload BLOB, priority INTEGER, scheduled_at INTEGER, deadline INTEGER, status TEXT, attempts INTEGER, max_attempts INTEGER, created_at INTEGER, updated_at INTEGER, last_error TEXT)")
         db.execSQL("CREATE TABLE events(event_id TEXT PRIMARY KEY, type TEXT, payload BLOB, created_at INTEGER, persistent INTEGER, request_id TEXT)")
@@ -129,7 +127,6 @@ class CoreStore(context: Context) : SQLiteOpenHelper(context, "core.db", null, 8
         createV7Tables(db)
         createV8Tables(db)
         addDeviceRuntimeColumns(db)
-        db.execSQL("CREATE INDEX idx_memory_space ON memory_records(space_id, owner_user_id, status)")
         db.execSQL("CREATE INDEX idx_auth_expiry ON auth_tokens(expires_at, revoked)")
         db.execSQL("CREATE INDEX idx_sessions_expiry ON sessions(expires_at)")
         db.execSQL("CREATE INDEX idx_tasks_due ON tasks(status, scheduled_at)")
@@ -236,23 +233,6 @@ class CoreStore(context: Context) : SQLiteOpenHelper(context, "core.db", null, 8
         }
         t("DROP TABLE execution_records"); t("ALTER TABLE execution_v4 RENAME TO execution_records")
 
-        // Extend memory records (columns that may be absent in v3).
-        val existing = mutableSetOf<String>()
-        db.rawQuery("PRAGMA table_info(memory_records)", null).use { c ->
-            while (c.moveToNext()) existing += c.getString(1)
-        }
-        fun col(name: String, sql: String) { if (name !in existing) try { db.execSQL("ALTER TABLE memory_records ADD COLUMN $sql") } catch (_: Throwable) {} }
-        col("record_key", "record_key TEXT")
-        col("valid_from", "valid_from INTEGER")
-        col("valid_to", "valid_to INTEGER")
-        col("last_verified", "last_verified INTEGER")
-        col("salience", "salience REAL DEFAULT 0.5")
-        col("sensitivity", "sensitivity TEXT DEFAULT 'normal'")
-        col("origin", "origin TEXT DEFAULT 'user_stated'")
-        col("context_allowed", "context_allowed INTEGER DEFAULT 1")
-        col("cloud_allowed", "cloud_allowed INTEGER DEFAULT 1")
-        col("structured", "structured BLOB")
-        col("source_id", "source_id TEXT")
         val usageCols = mutableSetOf<String>()
         db.rawQuery("PRAGMA table_info(llm_usage)", null).use { c -> while (c.moveToNext()) usageCols += c.getString(1) }
         if ("user_id" !in usageCols) try { db.execSQL("ALTER TABLE llm_usage ADD COLUMN user_id TEXT") } catch (_: Throwable) {}
@@ -284,34 +264,8 @@ class CoreStore(context: Context) : SQLiteOpenHelper(context, "core.db", null, 8
 
     private fun createV4Tables(db: SQLiteDatabase) {
         fun t(sql: String) { db.execSQL(sql) }
-        t("CREATE TABLE IF NOT EXISTS memory_sources(source_id TEXT PRIMARY KEY, user_id TEXT, type TEXT, ref_id TEXT, created_at INTEGER)")
-        t("CREATE TABLE IF NOT EXISTS memory_evidence(evidence_id TEXT PRIMARY KEY, record_id TEXT, source_id TEXT, message_id TEXT, excerpt BLOB, created_at INTEGER)")
-        t("CREATE TABLE IF NOT EXISTS memory_revisions(revision_id TEXT PRIMARY KEY, record_id TEXT, version INTEGER, content BLOB, status TEXT, changed_by TEXT, reason BLOB, created_at INTEGER)")
-        t("CREATE TABLE IF NOT EXISTS memory_relations(relation_id TEXT PRIMARY KEY, from_id TEXT, to_id TEXT, relation TEXT, confidence REAL, created_at INTEGER)")
-        t("CREATE TABLE IF NOT EXISTS memory_entities(entity_id TEXT PRIMARY KEY, user_id TEXT, name BLOB, type TEXT, aliases BLOB, created_at INTEGER)")
-        t("CREATE TABLE IF NOT EXISTS memory_candidates(candidate_id TEXT PRIMARY KEY, job_id TEXT, space_id TEXT, owner_user_id TEXT, type TEXT, record_key TEXT, content BLOB, structured BLOB, source_id TEXT, confidence REAL, salience REAL, sensitivity TEXT, origin TEXT, status TEXT, created_at INTEGER, applied_record_id TEXT)")
-        t("CREATE TABLE IF NOT EXISTS memory_embeddings(record_id TEXT, model TEXT, version TEXT, dim INTEGER, vector BLOB, updated_at INTEGER, PRIMARY KEY(record_id,model))")
-        t("CREATE TABLE IF NOT EXISTS memory_conflicts(conflict_id TEXT PRIMARY KEY, user_id TEXT, record_key TEXT, record_a TEXT, record_b TEXT, status TEXT, created_at INTEGER, resolved_at INTEGER)")
-        t("CREATE TABLE IF NOT EXISTS memory_summaries(summary_id TEXT PRIMARY KEY, conversation_id TEXT, user_id TEXT, content BLOB, created_at INTEGER, updated_at INTEGER)")
         t("CREATE TABLE IF NOT EXISTS user_profiles(user_id TEXT PRIMARY KEY, display_name BLOB, summary BLOB, version INTEGER, updated_at INTEGER)")
-        t("CREATE TABLE IF NOT EXISTS profile_attributes(attribute_id TEXT PRIMARY KEY, user_id TEXT, attribute_key TEXT, value BLOB, value_type TEXT, confidence REAL, source_record_id TEXT, status TEXT, version INTEGER, updated_at INTEGER)")
-        t("CREATE TABLE IF NOT EXISTS memory_jobs(job_id TEXT PRIMARY KEY, idempotency_key TEXT UNIQUE, type TEXT, user_id TEXT, conversation_id TEXT, status TEXT, priority INTEGER, scheduled_at INTEGER, attempts INTEGER, max_attempts INTEGER, payload BLOB, last_error TEXT, created_at INTEGER, updated_at INTEGER)")
-        t("CREATE TABLE IF NOT EXISTS memory_feedback(feedback_id TEXT PRIMARY KEY, record_id TEXT, user_id TEXT, action TEXT, value BLOB, created_at INTEGER)")
-        t("CREATE TABLE IF NOT EXISTS memory_access_policies(policy_id TEXT PRIMARY KEY, user_id TEXT, space_kind TEXT, category TEXT, context_allowed INTEGER, cloud_allowed INTEGER, auto_extract INTEGER, updated_at INTEGER)")
-        t("CREATE TABLE IF NOT EXISTS memory_deletion_records(deletion_id TEXT PRIMARY KEY, user_id TEXT, record_id TEXT, scope TEXT, reason TEXT, record_key TEXT, content_hash TEXT, created_at INTEGER)")
-        t("CREATE TABLE IF NOT EXISTS projects(project_id TEXT PRIMARY KEY, user_id TEXT, name BLOB, description BLOB, goal BLOB, status TEXT, created_at INTEGER, updated_at INTEGER)")
-        t("CREATE TABLE IF NOT EXISTS project_links(link_id TEXT PRIMARY KEY, project_id TEXT, conversation_id TEXT, memory_id TEXT, relation TEXT, created_at INTEGER)")
-        t("CREATE TABLE IF NOT EXISTS memory_index_terms(record_id TEXT, token TEXT, weight REAL, PRIMARY KEY(record_id,token))")
-        t("CREATE TABLE IF NOT EXISTS memory_attachments(attachment_id TEXT PRIMARY KEY, user_id TEXT, record_id TEXT, name BLOB, mime TEXT, created_at INTEGER)")
         t("CREATE TABLE IF NOT EXISTS llm_reservations(reservation_id TEXT PRIMARY KEY, request_id TEXT UNIQUE, user_id TEXT, category TEXT, estimated_cost REAL, actual_cost REAL, status TEXT, created_at INTEGER, updated_at INTEGER)")
-        t("CREATE INDEX IF NOT EXISTS idx_records_owner ON memory_records(owner_user_id, space_id, status, updated_at)")
-        t("CREATE INDEX IF NOT EXISTS idx_records_key ON memory_records(owner_user_id, space_id, record_key, status)")
-        t("CREATE INDEX IF NOT EXISTS idx_evidence_record ON memory_evidence(record_id)")
-        t("CREATE INDEX IF NOT EXISTS idx_candidates_status ON memory_candidates(owner_user_id, status, created_at)")
-        t("CREATE INDEX IF NOT EXISTS idx_jobs_due ON memory_jobs(status, scheduled_at, priority)")
-        t("CREATE INDEX IF NOT EXISTS idx_index_token ON memory_index_terms(token)")
-        t("CREATE INDEX IF NOT EXISTS idx_profile_user ON profile_attributes(user_id, status)")
-        t("CREATE INDEX IF NOT EXISTS idx_projects_user ON projects(user_id, status)")
         t("CREATE INDEX IF NOT EXISTS idx_reservations_status ON llm_reservations(status, created_at)")
     }
 
@@ -428,17 +382,6 @@ class CoreStore(context: Context) : SQLiteOpenHelper(context, "core.db", null, 8
         val now = System.currentTimeMillis()
         // CORE-002.3: never seed default accounts or write development PINs.
         // The first owner is created through the local onboarding UI.
-        for ((kind, owner, name) in listOf<Triple<String, String?, String>>(
-            Triple("family", null, "Семья"),
-            Triple("assistant", null, "Помощник"),
-            Triple("guest", null, "Гость"),
-        )) {
-            db.insertWithOnConflict("memory_spaces", null, ContentValues().apply {
-                put("space_id", spaceId(kind, owner)); put("kind", kind)
-                if (owner == null) putNull("owner_user_id") else put("owner_user_id", owner)
-                put("name", name); put("created_at", now)
-            }, SQLiteDatabase.CONFLICT_IGNORE)
-        }
         db.insertWithOnConflict("personality_config", null, ContentValues().apply {
             put("id", 1); put("name", "Компаньон")
             put("config_json", "{\"tone\":\"calm, precise, honest\",\"initiative\":\"low\"}")
@@ -447,18 +390,6 @@ class CoreStore(context: Context) : SQLiteOpenHelper(context, "core.db", null, 8
     }
 
     // ---------------------------------------------------------------- users
-
-    fun spaceId(kind: String, ownerUserId: String?): String =
-        if (kind == "personal") "personal:${ownerUserId ?: "unknown"}" else kind
-
-    fun ensureMemorySpace(kind: String, ownerUserId: String?): String {
-        val sid = spaceId(kind, ownerUserId)
-        writableDatabase.insertWithOnConflict("memory_spaces", null, ContentValues().apply {
-            put("space_id", sid); put("kind", kind); put("owner_user_id", ownerUserId)
-            put("name", if (kind == "personal") "Личное" else kind); put("created_at", System.currentTimeMillis())
-        }, SQLiteDatabase.CONFLICT_IGNORE)
-        return sid
-    }
 
     fun getUser(userId: String): UserAccount? {
         val c = readableDatabase.rawQuery(
@@ -560,7 +491,6 @@ class CoreStore(context: Context) : SQLiteOpenHelper(context, "core.db", null, 8
                 put("failed_attempts", 0); put("lock_until", 0)
                 put("status", "active"); put("created_by", createdBy)
             })
-            ensureMemorySpace("personal", userId)
             true
         } catch (_: Throwable) { false }
     }
@@ -857,45 +787,6 @@ class CoreStore(context: Context) : SQLiteOpenHelper(context, "core.db", null, 8
         }
         c.close(); return out
     }
-
-    // --------------------------------------------------------------- memory
-
-    fun addMemory(spaceKind: String, ownerUserId: String?, type: String, content: String,
-                  source: String, confidence: Float, expiresAt: Long? = null): MemoryRecord {
-        val sid = ensureMemorySpace(spaceKind, ownerUserId)
-        val id = "mem_" + random(12)
-        val now = System.currentTimeMillis()
-        val enc = crypto.encrypt(content.toByteArray(Charsets.UTF_8))
-        writableDatabase.insertOrThrow("memory_records", null, ContentValues().apply {
-            put("record_id", id); put("space_id", sid); put("owner_user_id", ownerUserId)
-            put("type", type); put("content", enc); put("source", source)
-            put("confidence", confidence); put("created_at", now); put("updated_at", now)
-            put("expires_at", expiresAt); put("status", "active"); put("version", 1)
-        })
-        return MemoryRecord(id, spaceKind, ownerUserId, type, content, source, confidence, now, now, expiresAt, "active", 1)
-    }
-
-    fun listMemory(spaceKind: String, ownerUserId: String?, limit: Int = 50): List<MemoryRecord> {
-        val sid = spaceId(spaceKind, ownerUserId)
-        val c = readableDatabase.rawQuery(
-            "SELECT record_id,space_id,owner_user_id,type,content,source,confidence,created_at,updated_at,expires_at,status,version FROM memory_records WHERE space_id=? AND status IN ('ACTIVE','active') ORDER BY updated_at DESC LIMIT ?",
-            arrayOf(sid, limit.toString()),
-        )
-        val out = mutableListOf<MemoryRecord>()
-        while (c.moveToNext()) {
-            val expires = if (c.isNull(9)) null else c.getLong(9)
-            if (expires != null && expires < System.currentTimeMillis()) continue
-            val content = try { String(crypto.decrypt(c.getBlob(4)), Charsets.UTF_8) } catch (_: Throwable) { "<decrypt-error>" }
-            out += MemoryRecord(c.getString(0), spaceKind, if (c.isNull(2)) null else c.getString(2),
-                c.getString(3), content, c.getString(5), c.getFloat(6), c.getLong(7), c.getLong(8),
-                expires, c.getString(10), c.getInt(11))
-        }
-        c.close(); return out
-    }
-
-    fun deleteMemory(recordId: String, ownerUserId: String?): Boolean =
-        if (ownerUserId == null) writableDatabase.delete("memory_records", "record_id=? AND owner_user_id IS NULL", arrayOf(recordId)) > 0
-        else writableDatabase.delete("memory_records", "record_id=? AND owner_user_id=?", arrayOf(recordId, ownerUserId)) > 0
 
     fun addSpeakerTemplate(userId: String, model: String, vector: FloatArray) {
         writableDatabase.insertOrThrow("speaker_templates", null, ContentValues().apply {

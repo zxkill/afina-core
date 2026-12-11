@@ -195,8 +195,6 @@ private fun traceTitle(trace: RequestTrace): String = when {
     trace.route == "llm_fallback" -> "Диалог"
     trace.route.startsWith("memory") -> "Память"
     trace.route.startsWith("device") -> "Устройство"
-    trace.route.startsWith("shopping") -> "Покупки"
-    trace.route.startsWith("reminder") -> "Напоминание"
     trace.route.startsWith("email") || trace.route.contains("mail") -> "Почта"
     trace.route.isNotBlank() -> trace.route
     trace.model.isNotBlank() -> trace.model

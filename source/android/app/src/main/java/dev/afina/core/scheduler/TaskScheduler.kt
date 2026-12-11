@@ -13,7 +13,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Persistent background task scheduler. It is a bounded, sequential poller,
- * not an unbounded agent loop. Reminders and diagnostics are the only task
+ * not an unbounded agent loop. Diagnostics and maintenance are the only task
  * types in CORE-001. Emergency stop cancels everything and pauses the loop.
  */
 class TaskScheduler(

@@ -652,7 +652,6 @@ class WakeController(
         name.startsWith("calendar") -> "Календарь"
         name.startsWith("timer") -> "Таймер"
         name.startsWith("alarm") -> "Будильник"
-        name.startsWith("reminder") -> "Напоминание"
         name.contains("search") || name.contains("web") -> "Поиск"
         else -> name.take(40)
     }

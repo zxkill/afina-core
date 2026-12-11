@@ -921,8 +921,6 @@ private fun traceLabel(route: String, model: String): String = when {
     route == "llm_fallback" -> "Диалог • $model"
     route.startsWith("memory") -> "Память"
     route.startsWith("device") -> "Устройство"
-    route.startsWith("shopping") -> "Покупки"
-    route.startsWith("reminder") -> "Напоминание"
     route.startsWith("email") || route.contains("mail") -> "Почта"
     route.isNotBlank() -> route
     model.isNotBlank() -> model

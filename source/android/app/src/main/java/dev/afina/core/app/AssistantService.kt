@@ -19,7 +19,6 @@ import dev.afina.core.wake.WakeController
 class AssistantService : Service() {
     companion object {
         const val CHANNEL_ID = "core_service"
-        const val CHANNEL_REMINDERS = "core_reminders"
         const val CHANNEL_PAIRING = "core_pairing"
         const val NOTIFICATION_ID = 4101
         const val PAIRING_NOTIFICATION_ID = 4102
@@ -230,9 +229,6 @@ class AssistantService : Service() {
             CHANNEL_ID, "Сервер помощника", NotificationManager.IMPORTANCE_LOW,
         ))
         nm.createNotificationChannel(NotificationChannel(
-            CHANNEL_REMINDERS, "Напоминания", NotificationManager.IMPORTANCE_HIGH,
-        ))
-        nm.createNotificationChannel(NotificationChannel(
             CHANNEL_PAIRING, "Коды сопряжения", NotificationManager.IMPORTANCE_HIGH,
         ))
     }
@@ -294,21 +290,4 @@ class AssistantService : Service() {
         nm.notify(NOTIFICATION_ID, buildNotification(text))
     }
 
-    private fun notifyReminder(title: String, body: String): Boolean {
-        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        if (!nm.areNotificationsEnabled()) return false
-        val intent = Intent(this, dev.afina.core.ui.ProductActivity::class.java)
-        val pending = PendingIntent.getActivity(this, 1, intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val n = NotificationCompat.Builder(this, CHANNEL_REMINDERS)
-            .setContentTitle(title)
-            .setContentText(body)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
-            .setAutoCancel(true)
-            .setContentIntent(pending)
-            .build()
-        nm.notify((System.currentTimeMillis() % 100000).toInt(), n)
-        return true
-    }
 }

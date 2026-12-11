@@ -4,7 +4,7 @@ package dev.afina.core.wake
  * Which spoken commands need a PIN on the screen before execution.
  *
  * Time, weather, calculator and small talk stay hands-free. Personal data,
- * reminders, devices and destructive/admin actions are gated. The list is
+ * devices and destructive/admin actions are gated. The list is
  * deliberately broad: a false positive costs one PIN dialog, a false negative
  * could expose personal data.
  */
