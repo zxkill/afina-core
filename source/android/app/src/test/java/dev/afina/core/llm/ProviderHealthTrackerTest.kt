@@ -51,4 +51,12 @@ class ProviderHealthTrackerTest {
         assertEquals(0, state.cooldownUntil)
         assertTrue(tracker.canAttempt("primary"))
     }
+
+    @Test fun scorePrefersQualityAndPenalizesLatencyAndFailures() {
+        tracker.markSuccess("fast", 400.0)
+        tracker.markSuccess("slow", 4_000.0)
+        assertTrue(tracker.score("fast", 0.8) > tracker.score("slow", 0.8))
+        tracker.markFailure("fast", "http_500", "boom")
+        assertTrue(tracker.score("slow", 0.8) > tracker.score("fast", 0.8))
+    }
 }

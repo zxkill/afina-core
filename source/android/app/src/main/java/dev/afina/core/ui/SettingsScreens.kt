@@ -584,6 +584,14 @@ private fun LlmScreen(api: LocalApi, message: (String) -> Unit) {
     var strongReady by remember { mutableStateOf(!api.strongToken().isNullOrBlank()) }
     var status by remember { mutableStateOf<JsonObject?>(null) }
     var checking by remember { mutableStateOf(false) }
+    var showProviderPicker by remember { mutableStateOf(false) }
+    var templates by remember { mutableStateOf<List<JsonObject>>(emptyList()) }
+    var selectedTemplate by remember { mutableStateOf<JsonObject?>(null) }
+    var providerKey by remember { mutableStateOf("") }
+    var savingProvider by remember { mutableStateOf(false) }
+    var keyFor by remember { mutableStateOf<String?>(null) }
+    var newProviderKey by remember { mutableStateOf("") }
+    var savingKey by remember { mutableStateOf(false) }
     suspend fun load() {
         try {
             config = api.llmConfig()
@@ -606,6 +614,12 @@ private fun LlmScreen(api: LocalApi, message: (String) -> Unit) {
         Text(llmSummary(status), style = MaterialTheme.typography.titleMedium)
         Text(llmCheckedAt(status), style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            "При сбое Афина автоматически пробует Groq, OpenRouter Free, Kilo и Pollinations. " +
+                "Порядок учитывает ошибки, скорость первого текста и качество профиля.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         TextButton(enabled = !checking, onClick = {
             checking = true
             scope.launch {
@@ -642,6 +656,22 @@ private fun LlmScreen(api: LocalApi, message: (String) -> Unit) {
             Text("Изменения профиля разрешены на 5 минут.", color = MaterialTheme.colorScheme.primary)
         }
         val active = cfg?.s("defaultProviderId")
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Провайдеры", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            TextButton(
+                enabled = strongReady,
+                onClick = {
+                    scope.launch {
+                        try {
+                            templates = api.llmTemplates().map { it.jsonObject }
+                            selectedTemplate = null
+                            providerKey = ""
+                            showProviderPicker = true
+                        } catch (e: Throwable) { error = friendlyError(e) }
+                    }
+                },
+            ) { Text("Добавить") }
+        }
         cfg?.arr("providers")?.forEach { el ->
             val p = el.jsonObject
             val id = p.s("id") ?: return@forEach
@@ -657,6 +687,10 @@ private fun LlmScreen(api: LocalApi, message: (String) -> Unit) {
                     if (!key && !keyless) Text("Ключ не настроен", color = MaterialTheme.colorScheme.error)
                     if (keyless) Text("Без ключа: бесплатный маршрутизатор", style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.primary)
+                    if (p.s("autoSelect") == "true") {
+                        Text("Авто-резерв при сбое", style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary)
+                    }
                     val key2 = p.s("apiKey2Configured") == "true"
                     val keyCount = p.s("keyCount") ?: "1"
                     val activeKey = p.s("activeKeyIndex") ?: "1"
@@ -700,6 +734,15 @@ private fun LlmScreen(api: LocalApi, message: (String) -> Unit) {
                                 try { models = api.llmModels(id) } catch (e: Throwable) { error = e.message }
                             }
                         }) { Text("Модели") }
+                        if (!keyless) {
+                            TextButton(
+                                enabled = strongReady,
+                                onClick = {
+                                    keyFor = id
+                                    newProviderKey = ""
+                                },
+                            ) { Text("Ключ") }
+                        }
                     }
                 }
             }
@@ -724,6 +767,185 @@ private fun LlmScreen(api: LocalApi, message: (String) -> Unit) {
                     }
                 }) { Text(if (selected) "✓ $label" else label) }
             }
+        }
+    }
+    if (showProviderPicker) {
+        val selected = selectedTemplate
+        AlertDialog(
+            onDismissRequest = { showProviderPicker = false },
+            title = { Text(if (selected == null) "Добавить провайдера" else selected.s("name") ?: "Провайдер") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    if (selected == null) {
+                        val existing = cfg?.arr("providers")
+                            ?.mapNotNull { it.jsonObject.s("id") }
+                            ?.toSet().orEmpty()
+                        val available = templates.filter { it.s("id") !in existing }
+                        Text(
+                            "Шаблон только заполняет адрес и модель. Ключ хранится зашифрованным и не показывается.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (available.isEmpty()) {
+                            Text("Все доступные шаблоны уже добавлены.", modifier = Modifier.padding(top = 10.dp))
+                        }
+                        available.forEach { template ->
+                            Card(
+                                Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable {
+                                    selectedTemplate = template
+                                    providerKey = ""
+                                },
+                            ) {
+                                Column(Modifier.padding(12.dp)) {
+                                    Text(template.s("name") ?: template.s("id") ?: "", style = MaterialTheme.typography.titleSmall)
+                                    Text(template.s("model") ?: "", style = MaterialTheme.typography.bodySmall)
+                                    Text(
+                                        template.s("note") ?: "",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        Text(selected.s("baseUrl") ?: "", style = MaterialTheme.typography.bodySmall)
+                        Text(selected.s("model") ?: "", style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            selected.s("note") ?: "",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 8.dp),
+                        )
+                        if (selected.s("requiresApiKey") != "false") {
+                            OutlinedTextField(
+                                value = providerKey,
+                                onValueChange = { providerKey = it },
+                                label = { Text("API-ключ") },
+                                singleLine = true,
+                                visualTransformation = PasswordVisualTransformation(),
+                                modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                if (selected == null) {
+                    TextButton(onClick = { showProviderPicker = false }) { Text("Закрыть") }
+                } else {
+                    TextButton(
+                        enabled = !savingProvider &&
+                            (selected.s("requiresApiKey") == "false" || providerKey.isNotBlank()),
+                        onClick = {
+                            savingProvider = true
+                            scope.launch {
+                                try {
+                                    val id = selected.s("id") ?: error("template id missing")
+                                    val profile = LlmProviderConfig(
+                                        id = id,
+                                        name = selected.s("name") ?: id,
+                                        type = "openai",
+                                        vendor = selected.s("vendor") ?: "custom",
+                                        baseUrl = selected.s("baseUrl") ?: "",
+                                        model = selected.s("model") ?: "",
+                                        apiKey = providerKey.trim(),
+                                        requiresApiKey = selected.s("requiresApiKey") != "false",
+                                        maxOutputTokens = selected.s("maxOutputTokens")?.toIntOrNull() ?: 1200,
+                                        supportsTools = selected.s("supportsTools") != "false",
+                                        supportsStreaming = selected.s("supportsStreaming") != "false",
+                                        supportsStructuredOutput = selected.s("supportsStructuredOutput") == "true",
+                                        usageUrl = selected.s("usageUrl") ?: "",
+                                    )
+                                    val exists = cfg?.arr("providers")
+                                        ?.any { it.jsonObject.s("id") == id } == true
+                                    if (exists) api.updateLlmProfile(id, profile)
+                                    else api.createLlmProfile(profile)
+                                    message("Провайдер добавлен: ${profile.name}")
+                                    showProviderPicker = false
+                                    selectedTemplate = null
+                                    providerKey = ""
+                                    load()
+                                } catch (e: Throwable) {
+                                    error = friendlyError(e)
+                                } finally {
+                                    savingProvider = false
+                                }
+                            }
+                        },
+                    ) { Text(if (savingProvider) "Сохраняю…" else "Сохранить") }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    if (selected != null) selectedTemplate = null else showProviderPicker = false
+                }) { Text(if (selected != null) "Назад" else "Отмена") }
+            },
+        )
+    }
+    if (keyFor != null) {
+        val id = keyFor
+        val p = cfg?.arr("providers")
+            ?.map { it.jsonObject }
+            ?.firstOrNull { it.s("id") == id }
+        if (id != null && p != null) {
+            AlertDialog(
+                onDismissRequest = { keyFor = null },
+                title = { Text("Ключ ${p.s("name") ?: id}") },
+                text = {
+                    Column {
+                        Text("Новый ключ хранится зашифрованным и не показывается.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        OutlinedTextField(
+                            value = newProviderKey,
+                            onValueChange = { newProviderKey = it },
+                            label = { Text("API-ключ") },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+                        )
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        enabled = newProviderKey.isNotBlank() && !savingKey,
+                        onClick = {
+                            savingKey = true
+                            scope.launch {
+                                try {
+                                    val profile = LlmProviderConfig(
+                                        id = id,
+                                        name = p.s("name") ?: id,
+                                        type = p.s("type") ?: "openai",
+                                        vendor = p.s("vendor") ?: "custom",
+                                        baseUrl = p.s("baseUrl") ?: "",
+                                        model = p.s("model") ?: "",
+                                        apiKey = newProviderKey.trim(),
+                                        requiresApiKey = p.s("requiresApiKey") != "false",
+                                        maxContextTokens = p.s("maxContextTokens")?.toIntOrNull() ?: 32_000,
+                                        maxOutputTokens = p.s("maxOutputTokens")?.toIntOrNull() ?: 800,
+                                        temperature = p.s("temperature")?.toDoubleOrNull() ?: 0.4,
+                                        reasoningEffort = p.s("reasoningEffort") ?: "",
+                                        supportsStreaming = p.s("supportsStreaming") != "false",
+                                        supportsTools = p.s("supportsTools") != "false",
+                                        enabled = p.s("enabled") != "false",
+                                    )
+                                    api.updateLlmProfile(id, profile)
+                                    message("Ключ обновлён: ${profile.name}")
+                                    keyFor = null
+                                    newProviderKey = ""
+                                    load()
+                                } catch (e: Throwable) {
+                                    error = friendlyError(e)
+                                } finally {
+                                    savingKey = false
+                                }
+                            }
+                        },
+                    ) { Text(if (savingKey) "Сохраняю…" else "Сохранить") }
+                },
+                dismissButton = { TextButton(onClick = { keyFor = null }) { Text("Отмена") } },
+            )
         }
     }
     if (modelsFor != null) {

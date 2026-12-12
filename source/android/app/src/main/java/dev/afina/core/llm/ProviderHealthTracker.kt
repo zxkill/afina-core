@@ -20,11 +20,13 @@ class ProviderHealthTracker(
 ) {
     data class State(
         val failures: Int = 0,
+        val successes: Int = 0,
         val cooldownUntil: Long = 0,
         val lastCode: String = "",
         val lastError: String = "",
         val lastFailureAt: Long = 0,
         val lastSuccessAt: Long = 0,
+        val ewmaFirstTokenMs: Double = 0.0,
     ) {
         fun cooling(now: Long = System.currentTimeMillis()): Boolean = cooldownUntil > now
         fun remainingMs(now: Long = System.currentTimeMillis()): Long =
@@ -33,11 +35,13 @@ class ProviderHealthTracker(
 
     private data class MutableState(
         var failures: Int = 0,
+        var successes: Int = 0,
         var cooldownUntil: Long = 0,
         var lastCode: String = "",
         var lastError: String = "",
         var lastFailureAt: Long = 0,
         var lastSuccessAt: Long = 0,
+        var ewmaFirstTokenMs: Double = 0.0,
     )
 
     private val states = ConcurrentHashMap<String, MutableState>()
@@ -47,11 +51,13 @@ class ProviderHealthTracker(
         return synchronized(s) {
             State(
                 failures = s.failures,
+                successes = s.successes,
                 cooldownUntil = s.cooldownUntil,
                 lastCode = s.lastCode,
                 lastError = s.lastError,
                 lastFailureAt = s.lastFailureAt,
                 lastSuccessAt = s.lastSuccessAt,
+                ewmaFirstTokenMs = s.ewmaFirstTokenMs,
             )
         }
     }
@@ -59,15 +65,35 @@ class ProviderHealthTracker(
     fun canAttempt(providerId: String, now: Long = clock()): Boolean =
         !state(providerId).cooling(now)
 
-    fun markSuccess(providerId: String, now: Long = clock()) {
+    fun markSuccess(providerId: String, firstTokenMs: Double? = null, now: Long = clock()) {
         val s = states.computeIfAbsent(providerId) { MutableState() }
         synchronized(s) {
             s.failures = 0
+            s.successes += 1
             s.cooldownUntil = 0
             s.lastCode = ""
             s.lastError = ""
             s.lastSuccessAt = now
+            if (firstTokenMs != null && firstTokenMs > 0) {
+                s.ewmaFirstTokenMs = if (s.ewmaFirstTokenMs <= 0.0) {
+                    firstTokenMs
+                } else {
+                    s.ewmaFirstTokenMs * 0.7 + firstTokenMs * 0.3
+                }
+            }
         }
+    }
+
+    /** Higher is better. A cooling provider is effectively unavailable. */
+    fun score(providerId: String, quality: Double, now: Long = clock()): Double {
+        val s = state(providerId)
+        if (s.cooling(now)) return -1_000.0
+        val latencyPenalty = if (s.ewmaFirstTokenMs > 0.0) {
+            (s.ewmaFirstTokenMs / 250.0).coerceAtMost(20.0)
+        } else {
+            0.0
+        }
+        return quality * 100.0 - s.failures * 8.0 - latencyPenalty
     }
 
     /** Records a failure and returns the state after the cooldown was applied. */

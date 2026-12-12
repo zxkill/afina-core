@@ -295,6 +295,57 @@ class LlmGateway(
     fun providerHealth(): Map<String, ProviderHealthTracker.State> = health.snapshot()
 
     /**
+     * Opt-in free providers that may be tried automatically after a failure.
+     * Paid/custom profiles stay out of the pool unless the owner explicitly
+     * selects them; this prevents an unexpected bill.
+     */
+    private fun autoCandidates(primary: LlmProviderConfig, category: String): List<LlmProviderConfig> {
+        val now = System.currentTimeMillis()
+        return config.providers
+            .asSequence()
+            .filter { it.enabled && it.id != primary.id }
+            .filter { it.id in AUTO_PROVIDER_IDS || !it.requiresApiKey }
+            .filter { it.type == "openai" && hasCredentials(it) }
+            .filter { category != "agent" || it.supportsTools }
+            .filter { health.canAttempt(it.id, now) }
+            .sortedByDescending { health.score(it.id, qualityFor(it.id), now) }
+            .take(2)
+            .toList()
+    }
+
+    private fun qualityFor(providerId: String): Double = when (providerId) {
+        "groq" -> 0.95
+        "openrouter-free" -> 0.75
+        "kilo-free" -> 0.55
+        "pollinations-free" -> 0.45
+        else -> 0.50
+    }
+
+    private fun hasExplicitTaskProfile(category: String): Boolean =
+        config.taskProfiles.containsKey(category) || config.taskProfiles.containsKey("default")
+
+    /** Best available opted-in free provider for a fresh task. */
+    private fun bestAutoProvider(category: String): LlmProviderConfig? {
+        val now = System.currentTimeMillis()
+        return config.providers
+            .asSequence()
+            .filter { it.enabled && it.id in AUTO_PROVIDER_IDS }
+            .filter { it.type == "openai" && hasCredentials(it) }
+            .filter { category != "agent" || it.supportsTools }
+            .filter { health.canAttempt(it.id, now) }
+            .maxByOrNull { health.score(it.id, qualityFor(it.id), now) }
+    }
+
+    private companion object {
+        val AUTO_PROVIDER_IDS = setOf(
+            "groq",
+            "openrouter-free",
+            "kilo-free",
+            "pollinations-free",
+        )
+    }
+
+    /**
      * Real provider probe for the four requested effort labels. It uses the
      * active profile/key but never changes it; each call is one small request.
      */
@@ -384,7 +435,10 @@ class LlmGateway(
      * timestamp; it never claims a stale probe is a live connection.
      */
     fun userStatus(now: Long = System.currentTimeMillis()): JsonObject {
-        val p = activeProvider()
+        val configuredProvider = activeProvider()
+        val p = if (!hasExplicitTaskProfile("agent")) {
+            bestAutoProvider("agent") ?: configuredProvider
+        } else configuredProvider
         val today = runCatching { store.llmSpendToday() }.getOrDefault(0.0)
         val month = runCatching { store.llmSpendMonth() }.getOrDefault(0.0)
         val quota = config.dailyLimitUsd <= 0.0 || config.monthlyLimitUsd <= 0.0 ||
@@ -417,6 +471,7 @@ class LlmGateway(
             put("providerId", p?.id ?: "")
             put("model", p?.model ?: "")
             put("vendor", p?.vendor ?: "")
+            put("autoSelect", p?.let { it.id in AUTO_PROVIDER_IDS || !it.requiresApiKey } == true)
             put("configured", configured)
             put("keyCount", listOf(p?.apiKey.orEmpty(), p?.apiKey2.orEmpty()).count { it.isNotBlank() })
             put("activeKeyIndex", ((p?.id?.let { activeKeyIndex(it) } ?: 0) + 1))
@@ -444,7 +499,10 @@ class LlmGateway(
 
     /** A one-shot, budgeted check used by the settings button. */
     suspend fun checkActive(): Map<String, Any?> {
-        val p = activeProvider() ?: return mapOf("ok" to false, "error" to "Модель не настроена")
+        val p = if (!hasExplicitTaskProfile("agent")) {
+            bestAutoProvider("agent") ?: activeProvider()
+            ?: return mapOf("ok" to false, "error" to "Модель не настроена")
+        } else activeProvider() ?: return mapOf("ok" to false, "error" to "Модель не настроена")
         val result = testProfile(p.id, "Ответь одним словом: работает")
         return result + mapOf("mode" to normalizedMode(), "model" to p.model)
     }
@@ -456,8 +514,15 @@ class LlmGateway(
         .take(16)
 
     /** Captures the exact provider and limits for one logical task. */
-    fun snapshot(category: String = "agent", profileOverride: String? = null): ProviderSnapshot? {
-        val p = providerOverride(profileOverride) ?: providerFor(category) ?: return null
+    fun snapshot(
+        category: String = "agent",
+        profileOverride: String? = null,
+        autoSelect: Boolean = false,
+    ): ProviderSnapshot? {
+        val configured = providerOverride(profileOverride) ?: providerFor(category) ?: return null
+        val p = if (autoSelect && profileOverride == null && !hasExplicitTaskProfile(category)) {
+            bestAutoProvider(category) ?: configured
+        } else configured
         return ProviderSnapshot(
             providerId = p.id, model = p.model, vendor = p.vendor, type = p.type,
             baseUrl = p.baseUrl.trimEnd('/'), temperature = p.temperature,
@@ -471,7 +536,7 @@ class LlmGateway(
             maxIterations = config.maxAgentIterations, maxToolCalls = config.maxAgentToolCalls,
             maxParallelTools = config.maxParallelTools, maxToolResultChars = config.maxToolResultChars,
             agentTimeoutMs = config.agentTimeoutMs,
-            fallbackAllowed = !p.requiresApiKey,
+            fallbackAllowed = !p.requiresApiKey || (autoSelect && !hasExplicitTaskProfile(category)),
             mode = config.mode,
         )
     }
@@ -574,6 +639,7 @@ class LlmGateway(
                 put("id", p.id); put("name", p.name); put("type", p.type); put("vendor", p.vendor)
                 put("baseUrl", p.baseUrl); put("model", p.model); put("enabled", p.enabled)
                 put("requiresApiKey", p.requiresApiKey)
+                put("autoSelect", p.id in AUTO_PROVIDER_IDS || !p.requiresApiKey)
                 put("apiKeyConfigured", p.apiKey.isNotBlank())
                 put("apiKey2Configured", p.apiKey2.isNotBlank())
                 put("keyCount", listOf(p.apiKey, p.apiKey2).count { it.isNotBlank() })
@@ -637,6 +703,7 @@ class LlmGateway(
             lastCheckStatus = "untested", lastCheckAt = null, lastError = "",
         )
         persist(config.copy(providers = config.providers.map { if (it.id == id) saved else it }))
+        health.reset(id)
         return saved
     }
 
@@ -652,6 +719,7 @@ class LlmGateway(
         }))
         keyStates[id] = KeyState()
         store.setSetting("llm_key_active_$id", "0")
+        health.reset(id)
         metrics.inc("llm.key2_installed")
         return true
     }
@@ -671,6 +739,7 @@ class LlmGateway(
         val fallback = config.fallbackProviderId?.takeIf { it != id && remaining.any { p -> p.id == it } }
         val tasks = config.taskProfiles.filterValues { it != id }
         persist(config.copy(providers = remaining, defaultProviderId = default, fallbackProviderId = fallback, taskProfiles = tasks))
+        health.reset(id)
     }
 
     fun selectDefault(id: String) {
@@ -770,8 +839,10 @@ class LlmGateway(
     }
 
     fun isCloudConfigured(task: String = "dialog"): Boolean {
-        val p = providerFor(task) ?: return false
-        return config.enabled && p.enabled && p.type != "mock" && p.type != "test" &&
+        val p = if (!hasExplicitTaskProfile(task)) {
+            bestAutoProvider(task) ?: providerFor(task)
+        } else providerFor(task)
+        return config.enabled && p != null && p.enabled && p.type != "mock" && p.type != "test" &&
             hasCredentials(p) &&
             (p.supportsTools || task != "agent")
     }
@@ -805,17 +876,22 @@ class LlmGateway(
             maxOutputTokens = snapshot.maxOutputTokens,
         ) else config
         checkBudget(effectiveConfig)
-        val fallback = if (allowFallback && (snapshot == null || snapshot.fallbackAllowed)) {
+        val configuredFallback = if (allowFallback && (snapshot == null || snapshot.fallbackAllowed)) {
             provider(config.fallbackProviderId)
         } else null
         val primary = try {
             if (snapshot != null) resolveSnapshot(snapshot)
-            else providerOverride(profileOverride) ?: providerFor(category)
-                ?: throw LlmException("provider_missing", "no provider configured for $category")
+            else {
+                val configured = providerOverride(profileOverride) ?: providerFor(category)
+                    ?: throw LlmException("provider_missing", "no provider configured for $category")
+                if (profileOverride == null && !hasExplicitTaskProfile(category)) {
+                    bestAutoProvider(category) ?: configured
+                } else configured
+            }
         } catch (e: LlmException) {
             // A revoked snapshot must not turn an otherwise usable task into a
             // hard failure when a free fallback is allowed.
-            if (fallback != null && fallback.id != snapshot?.providerId) fallback else throw e
+            if (configuredFallback != null && configuredFallback.id != snapshot?.providerId) configuredFallback else throw e
         }
         val profileChars = (primary.maxContextTokens * 4).coerceAtLeast(1_000)
         val trimmed = trimMessages(messages, minOf(maxChars, profileChars))
@@ -825,6 +901,22 @@ class LlmGateway(
         )
         lastReasoning[requestId] = reasoning
         val primaryForCall = primary.copy(reasoningEffort = reasoning)
+        val fallbacks = if (allowFallback && (snapshot == null || snapshot.fallbackAllowed)) {
+            buildList {
+                configuredFallback?.let { add(it) }
+                // A new dialogue task may try other opted-in free providers.
+                // A task snapshot may do the same only before visible output;
+                // callWithFallback blocks switching after text or a tool call.
+                if (snapshot == null || snapshot.fallbackAllowed) {
+                    addAll(autoCandidates(primaryForCall, category))
+                }
+            }
+                .filter { it.id != primaryForCall.id }
+                .distinctBy { it.id }
+                .sortedByDescending { health.score(it.id, qualityFor(it.id), System.currentTimeMillis()) }
+                .take(3)
+                .map { it.copy(reasoningEffort = reasoning) }
+        } else emptyList()
         val estimate = estimatedCost(trimmed, primaryForCall, effectiveConfig)
         if (!budget.reserve(requestId, userId, category, estimate, effectiveConfig)) {
             metrics.inc("llm.budget_reservation_denied")
@@ -833,7 +925,7 @@ class LlmGateway(
         val response = try {
             callWithFallback(
                 primary = primaryForCall,
-                fallback = fallback?.copy(reasoningEffort = reasoning),
+                fallbacks = fallbacks,
                 messages = trimmed,
                 requestId = requestId,
                 tools = tools,
@@ -876,7 +968,7 @@ class LlmGateway(
      */
     private suspend fun callWithFallback(
         primary: LlmProviderConfig,
-        fallback: LlmProviderConfig?,
+        fallbacks: List<LlmProviderConfig>,
         messages: List<LlmMessage>,
         requestId: String,
         tools: List<ToolMetadata>,
@@ -889,9 +981,10 @@ class LlmGateway(
         bypassCooldown: Boolean,
     ): LlmResponse {
         val now = System.currentTimeMillis()
-        val usableFallback = fallback?.takeIf {
-            it.id != primary.id && (bypassCooldown || health.canAttempt(it.id, now))
-        }
+        val usableFallbacks = fallbacks
+            .filter { it.id != primary.id && (bypassCooldown || health.canAttempt(it.id, now)) }
+            .distinctBy { it.id }
+            .take(3)
         val primaryCooling = !bypassCooldown && health.state(primary.id).cooling(now)
         if (primaryCooling) {
             val remaining = health.state(primary.id).remainingMs(now)
@@ -899,14 +992,13 @@ class LlmGateway(
             log?.warn("llm_primary_cooling", mapOf(
                 "providerId" to primary.id,
                 "cooldownRemainingMs" to remaining,
-                "fallback" to (usableFallback?.id ?: ""),
+                "fallback" to usableFallbacks.joinToString(",") { it.id },
             ), requestId)
-            if (usableFallback != null) {
-                metrics.inc("llm.fallback_used")
-                Log.w("LlmGateway", "provider=${primary.id} cooling; using fallback=${usableFallback.id}")
-                return callTracked(
-                    usableFallback, messages, requestId, tools, onDelta, onReasoning,
-                    userId, category, sessionId, cfg, fallback = true, state = AttemptState(),
+            if (usableFallbacks.isNotEmpty()) {
+                Log.w("LlmGateway", "provider=${primary.id} cooling; trying ${usableFallbacks.joinToString { it.id }}")
+                return tryFallbacks(
+                    usableFallbacks, messages, requestId, tools, onDelta, onReasoning,
+                    userId, category, sessionId, cfg, primary.id,
                 )
             }
             throw LlmException(
@@ -934,28 +1026,60 @@ class LlmGateway(
                     retryable = true,
                 )
             }
-            if (usableFallback != null) {
-                metrics.inc("llm.fallback_used")
-                Log.w("LlmGateway", "provider=${primary.id} failed; using fallback=${usableFallback.id}: ${e.message}")
-                return try {
-                    callTracked(
-                        usableFallback, messages, requestId, tools, onDelta, onReasoning,
-                        userId, category, sessionId, cfg, fallback = true, state = AttemptState(),
-                    )
-                } catch (e2: CancellationException) {
-                    throw e2
-                } catch (e2: Throwable) {
-                    metrics.inc("llm.fallback_failures")
-                    throw LlmException(
-                        "llm_unavailable",
-                        "primary and fallback failed: ${e2.message ?: e2.javaClass.simpleName}",
-                        retryable = true,
-                    )
-                }
+            if (usableFallbacks.isNotEmpty()) {
+                Log.w(
+                    "LlmGateway",
+                    "provider=${primary.id} failed; trying ${usableFallbacks.joinToString { it.id }}: ${e.message}",
+                )
+                return tryFallbacks(
+                    usableFallbacks, messages, requestId, tools, onDelta, onReasoning,
+                    userId, category, sessionId, cfg, primary.id,
+                )
             }
             throw if (e is LlmException) e
             else LlmException("llm_unavailable", e.message ?: "provider failed", retryable = true)
         }
+    }
+
+    private suspend fun tryFallbacks(
+        fallbacks: List<LlmProviderConfig>,
+        messages: List<LlmMessage>,
+        requestId: String,
+        tools: List<ToolMetadata>,
+        onDelta: ((String) -> Unit)?,
+        onReasoning: ((String) -> Unit)?,
+        userId: String?,
+        category: String,
+        sessionId: String?,
+        cfg: LlmConfig,
+        primaryId: String,
+    ): LlmResponse {
+        var last: Throwable? = null
+        for (provider in fallbacks) {
+            metrics.inc("llm.fallback_used")
+            try {
+                return callTracked(
+                    provider, messages, requestId, tools, onDelta, onReasoning,
+                    userId, category, sessionId, cfg, fallback = true, state = AttemptState(),
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                last = e
+                metrics.inc("llm.fallback_failures")
+                log?.warn("llm_fallback_failed", mapOf(
+                    "providerId" to provider.id,
+                    "primary" to primaryId,
+                    "error" to (e.message ?: e.javaClass.simpleName).take(160),
+                ), requestId)
+            }
+        }
+        throw LlmException(
+            "llm_unavailable",
+            "primary and ${fallbacks.size} fallback(s) failed: " +
+                (last?.message ?: last?.javaClass?.simpleName ?: "no usable provider"),
+            retryable = true,
+        )
     }
 
     private suspend fun callTracked(
@@ -992,7 +1116,10 @@ class LlmGateway(
                 userId, category, sessionId, cfg,
                 onToolSeen = { state.streamedTool = true },
             )
-            health.markSuccess(p.id)
+            health.markSuccess(
+                p.id,
+                if (firstDeltaAt > 0L) (firstDeltaAt - started) / 1e6 else null,
+            )
             recordAttempt(requestId, p, started, true, "", fallback)
             return response
         } catch (e: CancellationException) {

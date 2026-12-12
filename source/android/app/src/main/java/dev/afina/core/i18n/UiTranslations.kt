@@ -187,6 +187,7 @@ internal object UiTranslations {
         "Первый звук" to "First sound",
         "РЕЗЕРВ" to "FALLBACK",
         "ПАУЗА" to "PAUSED",
+        "АВТО" to "AUTO",
         "ВЫ СКАЗАЛИ" to "YOU SAID",
         "Инструмент" to "Tool",
         "Интеграции" to "Integrations",

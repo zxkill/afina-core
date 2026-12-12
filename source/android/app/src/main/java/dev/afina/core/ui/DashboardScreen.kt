@@ -87,6 +87,7 @@ private data class DashSnapshot(
     val llmProvider: String = "",
     val llmState: String = "unknown",
     val llmFallbackActive: Boolean = false,
+    val llmAutoSelect: Boolean = false,
     val requestP50: Double = 0.0,
     val requestP95: Double = 0.0,
     val asrP50: Double = 0.0,
@@ -404,7 +405,7 @@ private fun ActivityPage(
             MetricCard("ОЧЕРЕДЬ", "${dash.queueDepth}", "задач", Amber, Modifier.weight(1f))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            MetricCard("МОДЕЛЬ", llmLabel(dash.llmState, dash.llmFallbackActive), listOf(dash.llmProvider, dash.llmModel).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "не настроена" }, llmColor(dash.llmState, dash.llmFallbackActive), Modifier.weight(1f))
+            MetricCard("МОДЕЛЬ", llmLabel(dash.llmState, dash.llmFallbackActive, dash.llmAutoSelect), listOf(dash.llmProvider, dash.llmModel).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "не настроена" }, llmColor(dash.llmState, dash.llmFallbackActive), Modifier.weight(1f))
             MetricCard("ГОЛОС", if (dash.ttsLoaded) "ГОТОВ" else "ЗАГРУЗКА", dash.ttsVoice.ifBlank { "—" }, if (dash.ttsLoaded) Mint else Amber, Modifier.weight(1f))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -920,6 +921,7 @@ private fun loadDash(runtime: AssistantRuntime): DashSnapshot {
         llmProvider = llm.str("providerId"),
         llmState = llm.str("state"),
         llmFallbackActive = llm["fallbackActive"]?.jsonPrimitive?.booleanOrNull == true,
+        llmAutoSelect = llm["autoSelect"]?.jsonPrimitive?.booleanOrNull == true,
         requestP50 = timing("request.total_ms", "p50"),
         requestP95 = timing("request.total_ms", "p95"),
         asrP50 = timing("speech.asr_ms", "p50"),
@@ -948,7 +950,7 @@ private fun readBattery(context: android.content.Context): BatteryState {
 private fun JsonObject.str(key: String): String =
     this[key]?.jsonPrimitive?.contentOrNull.orEmpty()
 
-private fun llmLabel(state: String, fallbackActive: Boolean = false): String = when {
+private fun llmLabel(state: String, fallbackActive: Boolean = false, autoSelect: Boolean = false): String = when {
     fallbackActive -> "РЕЗЕРВ"
     state == "available" -> "ГОТОВА"
     state == "unavailable" -> "НЕТ СВЯЗИ"
@@ -957,6 +959,7 @@ private fun llmLabel(state: String, fallbackActive: Boolean = false): String = w
     state == "not_configured" -> "НЕТ КЛЮЧА"
     state == "offline" -> "ОФЛАЙН"
     state == "test" -> "ТЕСТ"
+    autoSelect -> "АВТО"
     else -> "НЕ ПРОВЕРЕНА"
 }
 

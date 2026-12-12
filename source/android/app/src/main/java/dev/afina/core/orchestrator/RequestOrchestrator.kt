@@ -420,7 +420,7 @@ class RequestOrchestrator(
         }
         val runtime = agentRuntime
         if (runtime != null && useAgent) {
-            val snapshot = llm.snapshot("agent")
+            val snapshot = llm.snapshot("agent", autoSelect = true)
                 ?: throw LlmException("provider_missing", "no provider configured for agent")
             val baseContext = dev.afina.core.tools.ToolContext(
                 request = request, params = emptyMap(), store = store, permissions = permissions,
