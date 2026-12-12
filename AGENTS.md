@@ -141,3 +141,9 @@ state-changing запросов — `X-Request-Id`, `X-Nonce`, `X-Timestamp` (о
   (`com.sec.android.app.clockpackage`) или другой обработчик и проверь
   `adb shell cmd package resolve-activity --brief -a android.intent.action.SET_TIMER`.
   Ядро не открывает таймер само: оно передаёт его системному приложению.
+- **Нет контактов или писем:** проверь, что включены `com.google.android.gms`,
+  `com.google.android.gsf`, `com.android.vending`, `com.google.android.gm`,
+  `com.samsung.android.app.contacts`; на устройстве должен быть добавлен
+  Google-аккаунт, а Gmail OAuth открывается в Chrome. Контакты читаются из
+  `ContactsContract`, поэтому нужен провайдер и синхронизация, а не только
+  приложение-клиент.
