@@ -1,0 +1,121 @@
+# AGENTS.md — afina-core
+
+Сервер AFINA Core: Android-приложение с HTTPS API, локальным ASR/TTS, панелью,
+каталогом модулей и SDK для DEX-модулей. Это ядро без доменного функционала:
+погода, почта и память — отдельные модули.
+
+## Сначала прочитай
+
+1. `README.md` — продукт, сборка, установка.
+2. `docs/CORE_INDEPENDENCE.md` — границы ядра и модулей, история разделения.
+3. `docs/INTEGRATIONS.md` — SDK модулей, манифест, установка, подпись, каталог.
+4. `docs/RELEASING.md` — версии, CI, GitHub Releases, ключи.
+5. `docs/API_SPEC.md` и `docs/CLIENT_PROTOCOL.md` — HTTP/WebSocket-контракт.
+6. `CONTRIBUTING.md` — правила PR и тестов.
+
+## Архитектурные инварианты
+
+- В `source/android/app/src/main/java/dev/afina/core` не должно быть доменных
+  таблиц, сервисов, маршрутов, экранов и голосовых фраз погоды/почты/памяти.
+- Память: только `MemoryExtension` (`integrations/ModuleCode.kt`). Ядро вызывает
+  `context(request, purpose, maxChars)`, получает `ContextBundle` и не читает
+  память само. `ContextBuilder` и `MemoryRepository` в ядре отсутствуют.
+- Модули получают только `ModuleHost`/`ModuleData`/`ModuleStorage`; `CoreStore`
+  им недоступен.
+- Интенты и фразы модулей — в `manifest.triggers`; `IntentRouter` выбирает самую
+  длинную совпавшую фразу. Не добавляй туда доменные слова.
+- Каталог: `modules/registry.json` встроен в APK как `assets/registry.json` и
+  обновляется с `main` GitHub. Установка модуля всегда перечитывает каталог.
+
+## Карта репозитория
+
+```text
+source/android/                 Gradle-проект сервера
+  app/src/main/java/dev/afina/core/
+    integrations/               SDK модулей, манифест, установка, каталог
+    orchestrator/               RequestOrchestrator, контекст, LLM
+    router/                     IntentRouter и триггеры
+    transport/                  HTTPS API, auth, replay
+    storage/                    CoreStore (только данные ядра)
+    ui/                         Compose-панель
+modules/registry.json           каталог модулей (версии, URL, sha256)
+scripts/module-build/           сборка DEX модуля без Android-проекта
+scripts/package_module.py       подпись модуля и module.zip
+scripts/make_release.py         проверка APK и update-manifest
+docs/                           архитектура, API, релизы
+third_party/                    сторонние модели/лицензии
+```
+
+## Сборка и тесты
+
+```powershell
+cd C:\Projects\AI_Jarvis\afina-core\source\android
+$env:JAVA_HOME='C:\Program Files\Android\Android Studio\jbr'
+$env:ANDROID_HOME='C:\Users\zxkil\AppData\Local\Android\Sdk'
+.\gradlew.bat --no-daemon :app:testDebugUnitTest :app:assembleDebug
+```
+
+APK: `app/build/outputs/apk/debug/app-debug.apk`. Минимум: JDK 17, Android SDK 35.
+Для релиза используется GitHub Actions и ключ из GitHub Secrets; локальный
+`assembleDebug` подписан debug-ключом и для публикации не годится.
+
+## Сборка и выпуск модуля
+
+```powershell
+cd C:\Projects\AI_Jarvis\afina-core
+# 1) собери ядро, чтобы получить SDK-jar
+cd source\android; .\gradlew.bat --no-daemon :app:assembleDebug; cd ..\..
+# 2) собери DEX модуля
+.\source\android\gradlew.bat --no-daemon -p scripts/module-build `
+  -PmoduleDir=..\afina-module-weather `
+  -PcoreSdk=source\android\app\build\intermediates\compile_app_classes_jar\debug\bundleDebugClassesToCompileJar\classes.jar `
+  -PbuildToolsVersion=37.0.0 moduleDex
+# 3) подпиши (пароль — в secrets, в Git не коммитить)
+$env:AFINA_MODULE_KEY_PASSWORD=(Get-Content ..\secrets\afina-module-signing-2026.password.txt -Raw).Trim()
+python scripts/package_module.py ..\afina-module-weather --key ..\secrets\afina-module-signing-2026.pem
+```
+
+Результат: `<module>/build/release/{manifest.json,manifest.sig,module.zip}`.
+Опубликуй GitHub Release модуля с этими тремя файлами, затем обнови
+`modules/registry.json`: `version`, `manifestUrl`, `packageUrl`, `sha256`,
+`signature`, при необходимости `minServerVersion`. После этого запушь `main`.
+Если нужен офлайн-каталог в APK — выпусти патч ядра: в него попадёт registry.
+
+## Релиз ядра
+
+1. Поднять `versionCode` и `versionName` в
+   `source/android/app/build.gradle.kts`.
+2. Добавить `docs/releases/v<версия>.md`, запись в `CHANGELOG.md`; обновить
+   `modules/registry.json`, если менялись модули.
+3. `git commit`, `git tag v<версия>`, `git push origin main` и тег.
+4. Дождаться GitHub Actions, проверить `gh release list`, скачать APK.
+5. Установить на Fold 5 и проверить `/health`, загрузку модулей и ключевые
+   сценарии (текст + голос).
+
+## Проверка на устройстве
+
+```powershell
+$adb='C:\Users\zxkil\AppData\Local\Android\Sdk\platform-tools\adb.exe'
+& $adb devices -l          # при необходимости: & $adb mdns services
+& $adb -s 192.168.31.65:40001 push app-debug.apk /data/local/tmp/afina.apk
+& $adb -s 192.168.31.65:40001 shell pm install -r -d --user 0 /data/local/tmp/afina.apk
+& $adb -s 192.168.31.65:40001 shell am force-stop dev.afina.core
+& $adb -s 192.168.31.65:40001 shell am start --user 0 -n dev.afina.core/.ui.ProductActivity
+& $adb -s 192.168.31.65:40001 shell "curl -s http://127.0.0.1:8091/health"
+```
+
+Для API нужен токен владельца (device token → `/v1/auth/login`), для
+state-changing запросов — `X-Request-Id`, `X-Nonce`, `X-Timestamp` (окно 120 с).
+Не оставляй тестовые устройства: отзывай их через `/v1/admin/devices/{id}/revoke`.
+
+## Частые ошибки
+
+- **Модуль не грузится:** проверь `minServerVersion`, подпись Ed25519 и
+  `entryPoint`; после установки `refreshToolAdapters()` должен показать модуль в
+  `/v1/integrations`.
+- **Каталог показывает старую версию:** подожди обновление GitHub raw (до 5 мин)
+  или перезапусти приложение; с 0.6.18 установка сама делает force-refresh.
+- **Память отвечает «нет сведений»:** проверь, что установлена память 0.4.10+;
+  `memory_profile` показывает атрибуты, а при их отсутствии — активные факты.
+- **LLM 503:** внешний провайдер (Kilo/Pollinations); маршрутизация и модули
+  работают без него, но диалог вернёт `llm_unavailable`.
