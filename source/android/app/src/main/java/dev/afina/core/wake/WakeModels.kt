@@ -28,12 +28,3 @@ data class WakeStatus(
     val lastError: String = "",
     val lastLatencyMs: Double = 0.0,
 )
-
-data class PinPrompt(
-    val id: String,
-    val title: String,
-    val command: String,
-    val error: String? = null,
-    val verifying: Boolean = false,
-    val expiresAt: Long = 0,
-)

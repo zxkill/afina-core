@@ -70,7 +70,6 @@ class AssistantRuntime(val context: Context) {
     val speechPreparation = speechModels.state
     val updates = dev.afina.core.setup.CoreUpdates(context)
     val wakeState = kotlinx.coroutines.flow.MutableStateFlow(dev.afina.core.wake.WakeStatus())
-    val pinPrompt = kotlinx.coroutines.flow.MutableStateFlow<dev.afina.core.wake.PinPrompt?>(null)
 
     /** Device-wide stage independent of any open screen. */
     val serverState = kotlinx.coroutines.flow.MutableStateFlow(ServerState(locked = true))
@@ -181,7 +180,6 @@ class AssistantRuntime(val context: Context) {
         accessLockedValue = locked
         accessLockedState.value = locked
         if (locked) {
-            cancelPin()
             val pending = activeRequests.toMap()
             activeRequests.clear()
             pending.forEach { (id, entry) ->
@@ -211,10 +209,6 @@ class AssistantRuntime(val context: Context) {
 
     private fun verifyConfirmationsCleared() {
         runCatching { store.clearPendingConfirmations() }
-    }
-
-    fun cancelPin() {
-        pinPrompt.value = null
     }
     private val displayWakeRequestFlow = kotlinx.coroutines.flow.MutableStateFlow(0L)
     val displayWakeRequest: kotlinx.coroutines.flow.StateFlow<Long> = displayWakeRequestFlow
