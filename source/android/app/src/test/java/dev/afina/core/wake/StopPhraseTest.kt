@@ -51,7 +51,10 @@ class StopPhraseTest {
         val answer = "Сейчас узнаю погоду на завтра"
         assertTrue(StopPhrase.matches("и стоп", answer))
         assertTrue(StopPhrase.matches("погоду стоп", answer))
+        assertTrue(StopPhrase.matches("узнаю погоду стоп на завтра", answer))
+        assertTrue(StopPhrase.matches("погоду на завтра стоп", answer))
         assertFalse(StopPhrase.matches("погоду на завтра", answer))
+        assertFalse(StopPhrase.matches("узнаю стоп таймер", answer))
     }
 
     @Test fun stopInTheMiddleIsNotACommand() {

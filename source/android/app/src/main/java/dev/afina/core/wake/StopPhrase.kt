@@ -28,21 +28,17 @@ object StopPhrase {
         if (tokens.isEmpty() || tokens.size > maxTokens) return null
         val answerTokens = WakeMatcher.tokenize(answer)
         if (isEcho(tokens, answerTokens)) return null
-        var start = 0
-        var prefixed = false
-        while (start < tokens.size && isAny(tokens[start], PREFIXES)) {
-            start++
-            prefixed = true
-        }
+        val prefixed = tokens.firstOrNull()?.let { isAny(it, PREFIXES) } == true
         val index = tokens.indices.firstOrNull { isAny(tokens[it], WORDS) } ?: return null
         if (index > 0 && tokens[index - 1] == "не") return null
-
-        val edge = when {
-            index == start && tokens.drop(index + 1).all { allowed(it, answerTokens) } -> true
-            index == tokens.lastIndex && tokens.subList(start, index).all { allowed(it, answerTokens) } -> true
-            else -> false
+        // A stop word may sit anywhere in a mixed microphone chunk as long as
+        // every other token is a filler or a word from the answer itself. This
+        // catches "узнаю погоду стоп на завтра" without treating
+        // "Афина, останови таймер" as a stop command.
+        val clean = tokens.withIndex().all { (i, token) ->
+            i == index || allowed(token, answerTokens)
         }
-        return if (edge) StopMatch(tokens[index], prefixed) else null
+        return if (clean) StopMatch(tokens[index], prefixed) else null
     }
 
     fun matches(transcript: String, answer: String = "", maxTokens: Int = 6): Boolean =
