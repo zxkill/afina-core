@@ -147,10 +147,11 @@ class WakeController internal constructor(
             "source" to settings.getEnum("wake_source"),
             "vadLoadMs" to session.loadMs,
             "aec" to session.echoCancel,
+            "agc" to session.gainControl,
             "phrases" to settings.wakePhrases().size,
             "strict" to settings.getBool("wake_strict_voice"),
         ))
-        Log.i("AfinaWake", "started source=${settings.getEnum("wake_source")} aec=${session.echoCancel}")
+        Log.i("AfinaWake", "started source=${settings.getEnum("wake_source")} aec=${session.echoCancel} agc=${session.gainControl}")
         return true
     }
 
@@ -356,6 +357,7 @@ class WakeController internal constructor(
                     processing = false
                     if (state == WakeState.LISTENING || state == WakeState.FOLLOW_UP) {
                         session.reset()
+                        session.resetStop()
                         ring.clear()
                         paused = false
                     }
@@ -658,6 +660,7 @@ class WakeController internal constructor(
         voiceWindows = 0
         stopRing.clear()
         input?.reset()
+        input?.resetStop()
     }
 
     /**
@@ -675,7 +678,7 @@ class WakeController internal constructor(
         var sum = 0.0
         for (value in window) sum += value.toDouble() * value
         val mic = sqrt(sum / window.size).toFloat()
-        if (mic < 0.01f) {
+        if (mic < 0.004f) {
             voiceWindows = 0
             return false
         }
@@ -686,12 +689,12 @@ class WakeController internal constructor(
             return false
         }
         if (ratio <= base * 1.3f) echoRatio = base * 0.99f + ratio * 0.01f
-        if (ratio > base * 1.6f + 0.08f) {
+        if (ratio > base * 1.2f + 0.005f) {
             voiceWindows = minOf(voiceWindows + 1, 12)
         } else {
             voiceWindows = maxOf(voiceWindows - 1, 0)
         }
-        if (voiceWindows < 6) return false
+        if (voiceWindows < 5) return false
         voiceWindows = 0
         if (!openStopWindow()) return false
         Log.i("AfinaWake", "level_window mic=$mic tts=$tts ratio=$ratio base=$base")
@@ -701,10 +704,10 @@ class WakeController internal constructor(
     private fun detectStopSegment(session: WakeInput, window: FloatArray) {
         if (!bargeIn || input !== session) return
         if (state != WakeState.THINKING && state != WakeState.SPEAKING) return
-        if (bargeJob?.isActive == true) return
-        val segments = session.accept(window)
+        val segments = session.acceptStop(window)
         if (segments.isEmpty()) return
-        val segment = segments.lastOrNull { it.samples.size in 2_400..64_000 }
+        if (bargeJob?.isActive == true) return
+        val segment = segments.lastOrNull { it.samples.size in 1_600..64_000 }
         if (segment == null) {
             Log.d("AfinaWake", "stop_segment_skipped sizes=${segments.joinToString(",") { it.samples.size.toString() }}")
             return
@@ -764,14 +767,14 @@ class WakeController internal constructor(
     @Synchronized
     private fun openStopWindow(): Boolean {
         val now = SystemClock.elapsedRealtime()
-        if (stopWindowActive || now - lastStopWindowAt < 3_000) return false
+        if (stopWindowActive || now - lastStopWindowAt < 2_500) return false
         if (!bargeIn || state != WakeState.SPEAKING || runtime.isEffectivelyLocked()) return false
         stopWindowActive = true
-        stopWindowUntil = now + 2_500
+        stopWindowUntil = now + 3_500
         lastStopWindowAt = now
         echoRatio = -1f
         voiceWindows = 0
-        runCatching { input?.reset() }
+        runCatching { input?.resetStop() }
         stopRing.clear()
         pausePlayback()
         Log.i("AfinaWake", "listen_window open")

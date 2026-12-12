@@ -468,6 +468,11 @@ class SettingsRegistry(private val store: CoreStore) {
                 "1",
             ),
             SettingDef(
+                "wake_agc", SettingGroup.WAKE, SettingType.BOOL, "Автогромкость микрофона",
+                "AGC поднимает тихий голос из дальнего конца комнаты для распознавания «стоп».",
+                "1",
+            ),
+            SettingDef(
                 "wake_flash_screen", SettingGroup.WAKE, SettingType.BOOL, "Поднимать подсветку после ID",
                 "", "1",
             ),
