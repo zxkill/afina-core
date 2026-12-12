@@ -244,6 +244,7 @@ class EchoModule(
 - Не бросай исключения для ожидаемых ошибок — возвращай
   `ToolCallResult.failure(code, text)`. Исключение ядро превратит в
   `module_error`.
+- Не перехватывай `CancellationException`: ядро отменяет вызов по таймауту.
 - Не используй Compose, Activity, Service, BroadcastReceiver и ресурсы
   Android. Модуль — фоновая логика.
 
@@ -317,6 +318,33 @@ ToolCallResult.confirmation("Подтвердить удаление?")
 | `host.scope` | `CoroutineScope` приложения |
 | `host.isEnabled(userId, moduleId)` | Включён ли модуль у пользователя |
 | `host.permissionManager` | Проверка прав, если нужен нестандартный сценарий |
+
+Если модулю нужен фоновый цикл (индексация, синхронизация), реализуй
+`ModuleLifecycle` и храни `Job`:
+
+```kotlin
+class NotesModule(
+    private val host: ModuleHost,
+    override val manifest: ModuleManifest,
+) : BuiltinModule, ModuleLifecycle {
+    private var job: Job? = null
+
+    override fun start() {
+        if (job?.isActive == true) return
+        job = host.scope.launch {
+            while (isActive) { sync(); delay(60_000) }
+        }
+    }
+
+    override fun stop() {
+        job?.cancel()
+        job = null
+    }
+}
+```
+
+`start/stop` вызываются при переключении фонового режима/остановке ядра;
+сделай их идемпотентными.
 
 ### 6.1. `ModuleData`
 
