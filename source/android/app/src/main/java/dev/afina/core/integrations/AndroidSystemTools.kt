@@ -76,8 +76,13 @@ internal class AndroidSystemTools(
                     .putExtra(CalendarContract.Events.EVENT_LOCATION, args.stringArg("location")?.take(200)),
                     "Открыл черновик в календаре. Проверьте и сохраните событие на телефоне.")
             }
-            "calendar.open" -> open(Intent(Intent.ACTION_VIEW, CalendarContract.CONTENT_URI.buildUpon().appendPath("time").build()),
-                "Открыл календарь.")
+            "calendar.open" -> open(
+                Intent(Intent.ACTION_VIEW).setDataAndType(
+                    CalendarContract.CONTENT_URI.buildUpon().appendPath("time").build(),
+                    "time/epoch",
+                ),
+                "Открыл календарь.",
+            )
             "contacts.open" -> open(Intent(Intent.ACTION_VIEW, ContactsContract.Contacts.CONTENT_URI), "Открыл контакты.")
             "contacts.find" -> contacts(args)
             "settings.open" -> {

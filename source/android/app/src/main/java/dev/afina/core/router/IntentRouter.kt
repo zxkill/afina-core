@@ -421,7 +421,12 @@ class IntentRouter(private val clock: () -> Long = { System.currentTimeMillis() 
                 mapOf("on" to "false"), "flashlight_off")
         }
 
-        if (rx("(какие|что|покажи|есть)\\s+(у меня\\s+)?(события|встречи|в календаре|запланировано)|что\\s+в\\s+календаре").containsMatchIn(t)) {
+        if (rx(
+                "(какие|что|покажи|есть|мои|список|расскажи)\\s+.*(события|встречи|календар|запланирован|планы)" +
+                    "|(события|встречи|календар|запланирован|планы).*(сегодня|завтра|послезавтра|недел|месяц|на\\s+день)" +
+                    "|^у\\s+меня\\s+.*(события|встречи|календар|планы)" +
+                    "|^что\\s+(у\\s+меня\\s+)?(?:на\\s+)?(сегодня|завтра|послезавтра)(\\s|$)",
+            ).containsMatchIn(t)) {
             val (from, to) = calendarPeriod(t, zone)
             out += RoutedIntent("calendar.list", "android-device", 0.9f,
                 mapOf("fromEpochMs" to from.toString(), "toEpochMs" to to.toString()), "calendar_list")

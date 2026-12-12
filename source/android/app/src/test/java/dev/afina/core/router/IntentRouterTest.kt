@@ -74,6 +74,10 @@ class IntentRouterTest {
         val list = router.route("какие события сегодня")
         assertEquals("calendar.list", list.intent)
         assertEquals("android-device", list.skillId)
+        assertEquals("calendar.list", router.route("у меня сегодня есть какие-то встречи").intent)
+        assertEquals("calendar.list", router.route("какие у меня встречи завтра").intent)
+        assertEquals("calendar.list", router.route("планы на сегодня").intent)
+        assertEquals("calendar.list", router.route("что у меня на завтра").intent)
 
         val create = router.route("создай встречу с врачом завтра в 15:00")
         assertEquals("calendar.create", create.intent)
