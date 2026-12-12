@@ -104,7 +104,6 @@ fun pcm16Wav(pcm: ByteArray, sampleRate: Int): ByteArray {
 
 private val playbackLock = Object()
 @Volatile private var playbackTrack: AudioTrack? = null
-@Volatile private var playbackPaused = false
 @Volatile private var playbackStopped = false
 private var playbackGeneration = 0L
 
@@ -115,7 +114,6 @@ fun playWavAsync(bytes: ByteArray) {
 fun playWavBlocking(bytes: ByteArray, onLevel: ((Float) -> Unit)? = null) {
     val generation = synchronized(playbackLock) {
         playbackGeneration++
-        playbackPaused = false
         playbackStopped = false
         playbackGeneration
     }
@@ -136,17 +134,12 @@ fun playWavBlocking(bytes: ByteArray, onLevel: ((Float) -> Unit)? = null) {
         val chunk = 1024
         var offset = 0
         while (offset < pcm.size) {
-            synchronized(playbackLock) {
-                while (playbackPaused && !playbackStopped && generation == playbackGeneration) {
-                    playbackLock.wait(50)
-                }
-                if (playbackStopped || generation != playbackGeneration) {
-                    runCatching { track.stop() }
-                    runCatching { track.release() }
-                    if (playbackTrack === track) playbackTrack = null
-                    onLevel?.invoke(0f)
-                    return
-                }
+            if (synchronized(playbackLock) { playbackStopped || generation != playbackGeneration }) {
+                runCatching { track.stop() }
+                runCatching { track.release() }
+                if (playbackTrack === track) playbackTrack = null
+                onLevel?.invoke(0f)
+                return
             }
             val count = minOf(chunk, pcm.size - offset)
             if (onLevel != null) {
@@ -174,27 +167,11 @@ fun playWavBlocking(bytes: ByteArray, onLevel: ((Float) -> Unit)? = null) {
     }
 }
 
-/** Holds the current TTS chunk so the microphone can listen without echo. */
-fun pausePlayback() {
-    synchronized(playbackLock) {
-        if (playbackTrack != null && !playbackStopped) playbackPaused = true
-    }
-}
-
-fun resumePlayback() {
-    synchronized(playbackLock) {
-        playbackPaused = false
-        playbackLock.notifyAll()
-    }
-}
-
 fun stopPlayback() {
     val track: AudioTrack?
     synchronized(playbackLock) {
         playbackStopped = true
-        playbackPaused = false
         playbackGeneration++
-        playbackLock.notifyAll()
         track = playbackTrack
         playbackTrack = null
     }
