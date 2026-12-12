@@ -68,6 +68,14 @@ class DashboardActivity : FragmentActivity() {
         }
     }
 
+    @Deprecated("Deprecated in Android")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == ACCESS_UNLOCK_REQUEST && resultCode == RESULT_OK) {
+            CoreApp.runtime.setAccessLocked(false, "device_credential")
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         if (::oled.isInitialized) oled.onResume()

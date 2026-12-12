@@ -1,5 +1,7 @@
 package dev.afina.core.ui
 
+import android.app.Activity
+import android.app.KeyguardManager
 import android.content.Context
 import android.content.ContextWrapper
 import android.os.Build
@@ -104,11 +106,24 @@ fun promptUnlock(activity: FragmentActivity, runtime: AssistantRuntime) {
         can = manager.canAuthenticate(BiometricManager.Authenticators.DEVICE_CREDENTIAL)
     }
     if (can != BiometricManager.BIOMETRIC_SUCCESS) {
-        Toast.makeText(
-            activity,
-            "Настройте отпечаток пальца, лицо или PIN телефона",
-            Toast.LENGTH_LONG,
-        ).show()
+        // Android 17 devices without an enrolled biometric (or with a
+        // vendor-specific BiometricPrompt limitation) still have a secure
+        // lock-screen PIN. ConfirmDeviceCredential is the reliable fallback.
+        val keyguard = activity.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+        val intent = keyguard?.createConfirmDeviceCredentialIntent(
+            "Разблокировать Афину",
+            "Введите PIN или графический ключ телефона",
+        )
+        if (intent != null) {
+            @Suppress("DEPRECATION")
+            activity.startActivityForResult(intent, ACCESS_UNLOCK_REQUEST)
+        } else {
+            Toast.makeText(
+                activity,
+                "Настройте PIN, графический ключ или отпечаток телефона",
+                Toast.LENGTH_LONG,
+            ).show()
+        }
         return
     }
     val callback = object : BiometricPrompt.AuthenticationCallback() {
@@ -143,3 +158,5 @@ private tailrec fun Context.findFragmentActivity(): FragmentActivity? = when (th
     is ContextWrapper -> baseContext.findFragmentActivity()
     else -> null
 }
+
+const val ACCESS_UNLOCK_REQUEST = 7301

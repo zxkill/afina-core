@@ -72,6 +72,14 @@ class ProductActivity : FragmentActivity() {
         if (Build.VERSION.SDK_INT >= 26) ContextCompat.startForegroundService(this, intent) else startService(intent)
     }
 
+    @Deprecated("Deprecated in Android")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == ACCESS_UNLOCK_REQUEST && resultCode == RESULT_OK) {
+            CoreApp.runtime.setAccessLocked(false, "device_credential")
+        }
+    }
+
     private fun requestPermissions() {
         val wanted = mutableListOf(Manifest.permission.RECORD_AUDIO)
         if (Build.VERSION.SDK_INT >= 33) wanted += Manifest.permission.POST_NOTIFICATIONS
