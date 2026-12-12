@@ -388,9 +388,10 @@ class RequestOrchestrator(
             "Не утверждай, что действие выполнено, пока ядро не подтвердило выполнение. " +
             "Локальные команды выполняет ядро, а не ты."
         val mode = llm.normalizedMode()
-        val bundle = dev.afina.core.memory.ContextBundle(
-            "", emptyList(), listOf("memory_context_disabled"),
-        )
+        val maxContextChars = if (mode == "economy") 1_200 else 2_400
+        val bundle = request.effectiveUserId?.let { memoryExtension(it) }?.context(
+            request, "cloud", maxContextChars, System.currentTimeMillis(),
+        ) ?: dev.afina.core.memory.ContextBundle("", emptyList(), listOf("memory_module_missing"))
         val systemFull = system
         val safeContent = dev.afina.core.memory.MemoryPrivacyFilter.redact(request.content)
         if (!dev.afina.core.memory.MemoryPrivacyFilter.safeForCloud(request.content)) {

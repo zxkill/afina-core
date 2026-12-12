@@ -3,6 +3,12 @@
 Все заметные изменения Афины Core. Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версии соответствуют тегам GitHub Releases.
 
+## [0.6.15] — 2026-12-12
+
+- `MemoryExtension.context(...)`: the memory module builds LLM context itself.
+- `ModuleData.conversationForSession(...)`; no memory logic left in the core.
+- Memory 0.4.7, weather 0.2.3, mail 0.2.2.
+
 ## [0.6.14] — 2026-12-12
 
 - First fully separated core/modules release.

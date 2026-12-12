@@ -4,7 +4,9 @@ import android.content.Context
 import dalvik.system.InMemoryDexClassLoader
 import dev.afina.core.events.EventBus
 import dev.afina.core.llm.LlmGateway
+import dev.afina.core.memory.ContextBundle
 import dev.afina.core.memory.MemoryCandidate
+import dev.afina.core.model.CoreRequest
 import dev.afina.core.memory.MemoryItem
 import dev.afina.core.memory.MemoryStatus
 import dev.afina.core.memory.ProfileAttribute
@@ -105,6 +107,14 @@ interface MemoryExtension {
     suspend fun indexAll(userId: String, space: String)
     suspend fun search(userId: String, query: String, space: String, limit: Int,
                        includeFamily: Boolean = false, now: Long = System.currentTimeMillis()): List<RetrievedMemory>
+
+    /** Owner/cloud-policy filtered context for the LLM. */
+    suspend fun context(
+        request: CoreRequest,
+        purpose: String,
+        maxChars: Int,
+        now: Long = System.currentTimeMillis(),
+    ): ContextBundle = ContextBundle("", emptyList(), listOf("memory_context_unavailable"))
 
     // Repository contract for modules that set ownsRepository = true.
     fun item(id: String): MemoryItem? = null

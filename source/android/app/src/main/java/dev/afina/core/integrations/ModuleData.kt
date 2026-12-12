@@ -12,6 +12,7 @@ interface ModuleData {
     fun user(userId: String): UserAccount?
     fun recentMessages(conversationId: String, userId: String, limit: Int): List<Pair<String, String>>
     fun sessionForConversation(conversationId: String): String?
+    fun conversationForSession(sessionId: String?, userId: String, deviceId: String?): String?
     fun setting(key: String): String?
     fun putSetting(key: String, value: String)
     fun random(bytes: Int): String
@@ -29,6 +30,9 @@ internal class CoreModuleData(private val store: CoreStore) : ModuleData {
 
     override fun sessionForConversation(conversationId: String): String? =
         store.sessionForConversation(conversationId)
+
+    override fun conversationForSession(sessionId: String?, userId: String, deviceId: String?): String? =
+        store.conversationForSession(sessionId, userId, deviceId)
 
     override fun setting(key: String): String? = store.getSetting(key)
 
