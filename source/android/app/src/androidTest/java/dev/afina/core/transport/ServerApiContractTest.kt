@@ -3,6 +3,7 @@ package dev.afina.core.transport
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.afina.core.app.CoreApp
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
@@ -36,6 +37,7 @@ class ServerApiContractTest {
         val token = runtime.localDeviceToken() ?: error("local device token missing")
         val started = runtime.startServer() || runtime.isServerRunning()
         assertTrue("server did not start", started)
+        runtime.setAccessLocked(true, "test")
         try {
             val capabilities = request("GET", "/v1/capabilities", token)
             assertEquals(200, capabilities.first)
@@ -46,6 +48,7 @@ class ServerApiContractTest {
             val status = request("GET", "/v1/status", token)
             assertEquals(200, status.first)
             val body = json.parseToJsonElement(status.second).jsonObject
+            assertTrue(body["locked"]?.jsonPrimitive?.booleanOrNull == true)
             val metrics = body["metrics"]?.jsonObject ?: error("metrics missing")
             listOf(
                 "requestP50Ms", "requestP95Ms", "asrP50Ms", "asrP95Ms",
@@ -56,14 +59,17 @@ class ServerApiContractTest {
                 assertTrue("missing $key", metrics.containsKey(key))
             }
 
-            // The dictation route must be registered even when speech is not
-            // loaded; a 503/400 is acceptable, 404 is not.
+            // A locked server rejects every command route but keeps status and
+            // capabilities readable.
+            val query = request("POST", "/v1/query", token, body = "{}".toByteArray())
+            assertEquals(403, query.first)
             val transcribe = request(
                 "POST", "/v1/voice/transcribe?identify=false", token,
                 body = ByteArray(64), contentType = "audio/wav",
             )
-            assertTrue(transcribe.first != 404)
+            assertEquals(403, transcribe.first)
         } finally {
+            runtime.setAccessLocked(false, "test-cleanup")
             runtime.stopServer()
         }
     }

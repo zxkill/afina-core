@@ -544,7 +544,7 @@ fun Application.apiModule(runtime: AssistantRuntime) {
 
             post("/cancel") {
                 val p = call.requirePrincipal(runtime) ?: return@post
-                call.requireReplay(runtime, p)
+                call.requireReplay(runtime, p, allowLocked = true)
                 val body = call.receiveLimitedJson<CancelRequest>(4 * 1024)
                 val owner = p.userId ?: p.deviceId
                 val cancelled = runtime.cancelRequest(body.requestId, owner)
@@ -900,6 +900,7 @@ fun Application.apiModule(runtime: AssistantRuntime) {
 
             post("/client/tasks") {
                 val p = call.requirePrincipal(runtime) ?: return@post
+                call.requireUnlocked(runtime)
                 val userId = p.userId
                     ?: throw ApiException(HttpStatusCode.Forbidden, "user_required", "user token required")
                 val body = call.receiveLimitedJson<ClientTasksRequest>(128 * 1024)
@@ -948,6 +949,7 @@ fun Application.apiModule(runtime: AssistantRuntime) {
 
             post("/integrations/registry") {
                 val p = call.requirePrincipal(runtime) ?: return@post
+                call.requireUnlocked(runtime)
                 val userId = p.userId ?: throw ApiException(HttpStatusCode.Forbidden, "user_required", "user token required")
                 val body = call.receiveLimitedJson<RegistryRequest>(8 * 1024)
                 if (!runtime.registry.addRegistry(body.url)) {
@@ -958,6 +960,7 @@ fun Application.apiModule(runtime: AssistantRuntime) {
 
             post("/integrations/install") {
                 val p = call.requirePrincipal(runtime) ?: return@post
+                call.requireUnlocked(runtime)
                 val userId = p.userId
                     ?: throw ApiException(HttpStatusCode.Forbidden, "user_required", "user token required")
                 val body = call.receiveLimitedJson<InstallPackageRequest>(8 * 1024 * 1024)
@@ -976,6 +979,7 @@ fun Application.apiModule(runtime: AssistantRuntime) {
 
             post("/integrations/install-url") {
                 val p = call.requirePrincipal(runtime) ?: return@post
+                call.requireUnlocked(runtime)
                 val userId = p.userId
                     ?: throw ApiException(HttpStatusCode.Forbidden, "user_required", "user token required")
                 val body = call.receiveLimitedJson<InstallFromUrlRequest>(16 * 1024)
@@ -991,6 +995,7 @@ fun Application.apiModule(runtime: AssistantRuntime) {
 
             patch("/integrations/{id}") {
                 val p = call.requirePrincipal(runtime) ?: return@patch
+                call.requireUnlocked(runtime)
                 val userId = p.userId
                     ?: throw ApiException(HttpStatusCode.Forbidden, "user_required", "user token required")
                 val id = call.parameters["id"]
@@ -2056,7 +2061,13 @@ private fun ApplicationCall.requireUnlocked(runtime: AssistantRuntime) {
     }
 }
 
-private suspend fun ApplicationCall.requireReplay(runtime: AssistantRuntime, principal: AuthenticatedPrincipal) {    val requestId = request.headers["X-Request-Id"]
+private suspend fun ApplicationCall.requireReplay(
+    runtime: AssistantRuntime,
+    principal: AuthenticatedPrincipal,
+    allowLocked: Boolean = false,
+) {
+    if (!allowLocked) requireUnlocked(runtime)
+    val requestId = request.headers["X-Request-Id"]
         ?: throw ApiException(HttpStatusCode.BadRequest, "replay_protection", "X-Request-Id is required")
     val nonce = request.headers["X-Nonce"]
         ?: throw ApiException(HttpStatusCode.BadRequest, "replay_protection", "X-Nonce is required")
