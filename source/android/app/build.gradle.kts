@@ -33,8 +33,8 @@ android {
         applicationId = "dev.afina.core"
         minSdk = 28
         targetSdk = 35
-        versionCode = 72
-        versionName = "0.6.16"
+        versionCode = 73
+        versionName = "0.6.17"
         buildConfigField("String", "RELEASE_REPOSITORY", "\"$releaseRepository\"")
         ndk {
             abiFilters += listOf("arm64-v8a")

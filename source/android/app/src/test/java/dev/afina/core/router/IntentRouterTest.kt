@@ -39,6 +39,17 @@ class IntentRouterTest {
         assertEquals("weather", weather.skillId)
     }
 
+    @Test fun manifestTriggersPreferTheMostSpecificPhrase() {
+        val triggerRouter = IntentRouter()
+        triggerRouter.updateTriggers(listOf(
+            ModuleTrigger("dev.afina.email", "email.summary", listOf("письма")),
+            ModuleTrigger("dev.afina.email", "email.list", listOf("последние письма")),
+        ))
+        val mail = triggerRouter.route("покажи последние письма")
+        assertEquals("email.list", mail.intent)
+        assertEquals("dev.afina.email", mail.skillId)
+    }
+
     @Test fun deviceCommandsRouteToAndroidModule() {
         val alarm = router.route("поставь будильник на 7:30")
         assertEquals("alarm.set", alarm.intent)

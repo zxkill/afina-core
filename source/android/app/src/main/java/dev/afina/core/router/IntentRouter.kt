@@ -94,10 +94,19 @@ class IntentRouter(private val clock: () -> Long = { System.currentTimeMillis() 
         candidates += smalltalkCandidates(text)
         candidates += memoryCandidates(text)
 
-        for (trigger in moduleTriggers) {
-            if (trigger.phrases.any { it.isNotBlank() && text.contains(RussianText.normalize(it)) }) {
-                candidates += RoutedIntent(trigger.intent, trigger.moduleId, 0.9f, trigger.params, trigger.intent)
-            }
+        // Prefer the most specific phrase: "последние письма" must win over
+        // the generic "письма" instead of producing an ambiguity conflict.
+        val triggerMatches = moduleTriggers.mapNotNull { trigger ->
+            val longest = trigger.phrases
+                .map { RussianText.normalize(it) }
+                .filter { it.isNotBlank() && text.contains(it) }
+                .maxOfOrNull { it.length }
+                ?: return@mapNotNull null
+            trigger to longest
+        }
+        val mostSpecific = triggerMatches.maxOfOrNull { it.second } ?: 0
+        for ((trigger, _) in triggerMatches.filter { it.second == mostSpecific }) {
+            candidates += RoutedIntent(trigger.intent, trigger.moduleId, 0.9f, trigger.params, trigger.intent)
         }
 
         val local = candidates.filter { it.confidence >= 0.55f }.sortedByDescending { it.confidence }

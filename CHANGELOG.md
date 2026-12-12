@@ -3,6 +3,12 @@
 Все заметные изменения Афины Core. Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версии соответствуют тегам GitHub Releases.
 
+## [0.6.17] — 2026-12-12
+
+- Manifest triggers now prefer the longest matched phrase, so specific
+  commands such as "последние письма" no longer become ambiguous.
+- Memory 0.4.8 logs context size at debug level (no content).
+
 ## [0.6.16] — 2026-12-12
 
 - Restored catalog, integrations, profile, users and phone permissions links.
