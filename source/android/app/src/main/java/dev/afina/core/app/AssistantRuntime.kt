@@ -82,6 +82,8 @@ class AssistantRuntime(val context: Context) {
     val localApiSecret: String = java.util.UUID.randomUUID().toString()
     private val serverStateLock = Any()
     @Volatile var manualListenHandler: (() -> Boolean)? = null
+    /** Registered by WakeController to cancel the local answer job on stop. */
+    @Volatile var cancelAnswerHandler: (() -> Unit)? = null
     @Volatile var manualCaptureActive = false
     @Volatile var visibleActivity: java.lang.ref.WeakReference<android.app.Activity>? = null
 
@@ -153,6 +155,7 @@ class AssistantRuntime(val context: Context) {
     /** Stops the current spoken answer and returns the scene to cancelled. */
     fun stopAnswer() {
         answerCancelled = true
+        cancelAnswerHandler?.invoke()
         activeSpeechStreams.values.forEach { it.cancel(stopEngine = false) }
         activeSpeechStreams.clear()
         runCatching { speech.stopTts() }

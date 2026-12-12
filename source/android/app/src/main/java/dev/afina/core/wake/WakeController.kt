@@ -59,6 +59,9 @@ class WakeController internal constructor(
     @Volatile private var processing = false
     @Volatile private var state = WakeState.OFF
     @Volatile private var input: WakeInput? = null
+    @Volatile private var segmentEpoch = 0L
+    @Volatile private var bargeIn = false
+    @Volatile private var bargeJob: Job? = null
     private var reader: Thread? = null
     @Volatile private var segmentJob: Job? = null
     private var followUpUntil = 0L
@@ -85,6 +88,7 @@ class WakeController internal constructor(
         muted = settings.getBool("wake_mute")
         running = true
         runtime.manualListenHandler = { triggerManualListen() }
+        runtime.cancelAnswerHandler = { cancelCurrentAnswer("runtime_stop") }
         if (muted) {
             setState(WakeState.MUTED)
             return true
@@ -132,6 +136,7 @@ class WakeController internal constructor(
         runtime.log.info("wake_started", mapOf(
             "source" to settings.getEnum("wake_source"),
             "vadLoadMs" to session.loadMs,
+            "aec" to session.echoCancel,
             "phrases" to settings.wakePhrases().size,
             "strict" to settings.getBool("wake_strict_voice"),
         ))
@@ -141,12 +146,17 @@ class WakeController internal constructor(
     fun stop() {
         running = false
         runtime.manualListenHandler = null
+        runtime.cancelAnswerHandler = null
         stopCapture()
         setState(WakeState.OFF)
     }
 
     private fun stopCapture() {
         paused = true
+        bargeIn = false
+        bargeJob?.cancel()
+        bargeJob = null
+        segmentEpoch++
         val old = input
         input = null
         segmentJob?.cancel()
@@ -219,6 +229,7 @@ class WakeController internal constructor(
         val shortBuffer = ShortArray(320)
         val vadFrame = FloatArray(512)
         var filled = 0
+        var stopFilled = 0
         var failures = 0
         while (input === session) {
             val n = session.read(shortBuffer)
@@ -245,6 +256,26 @@ class WakeController internal constructor(
                 }
             }
             if (paused || muted) {
+                val watchStop = !muted && bargeIn && input === session &&
+                    (state == WakeState.THINKING || state == WakeState.SPEAKING) &&
+                    !runtime.isEffectivelyLocked()
+                if (watchStop) {
+                    // The answer runs on another coroutine; keep the same VAD
+                    // session busy so a short "стоп" can be segmented mid-answer.
+                    var offset = 0
+                    while (offset < n && bargeIn && input === session) {
+                        val take = minOf(512 - stopFilled, n - offset)
+                        System.arraycopy(frame, offset, vadFrame, stopFilled, take)
+                        offset += take
+                        stopFilled += take
+                        if (stopFilled == 512) {
+                            stopFilled = 0
+                            detectStopSegment(session, vadFrame)
+                        }
+                    }
+                } else {
+                    stopFilled = 0
+                }
                 filled = 0
                 ring.clear()
                 checkFollowUp()
@@ -274,22 +305,25 @@ class WakeController internal constructor(
         processing = true
         paused = true
         segmentEndedAt = SystemClock.elapsedRealtime()
+        val epoch = ++segmentEpoch
         val segment = segments.last()
         val pcm = ring.withPreRoll(segment.samples, segment.samplesSinceStart, settings.getInt("wake_preroll_ms") * 16)
         segmentJob = scope.launch {
             try {
-                if (input === session) processSegment(pcm, segment.samples)
+                if (input === session && epoch == segmentEpoch) processSegment(pcm, segment.samples, epoch)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
-                if (input !== session) return@launch
+                if (input !== session || epoch != segmentEpoch) return@launch
                 errors++
                 lastError = e.message ?: e.javaClass.simpleName
                 runtime.log.warn("wake_error", mapOf("error" to lastError))
                 setState(WakeState.LISTENING)
                 runtime.updateServerState(stage = ServerStage.ERROR, error = lastError)
             } finally {
-                if (input === session) {
+                if (input === session && epoch == segmentEpoch) {
+                    bargeIn = false
+                    bargeJob = null
                     processing = false
                     if (state == WakeState.LISTENING || state == WakeState.FOLLOW_UP) {
                         session.reset()
@@ -301,7 +335,8 @@ class WakeController internal constructor(
         }
     }
 
-    private suspend fun processSegment(pcm: FloatArray, identityPcm: FloatArray) {
+    private suspend fun processSegment(pcm: FloatArray, identityPcm: FloatArray, epoch: Long) {
+        if (epoch != segmentEpoch) return
         if (runtime.isEffectivelyLocked()) {
             manualListen = false
             manualUntil = 0
@@ -315,12 +350,14 @@ class WakeController internal constructor(
         manualUntil = 0
         if (manual) {
             val asr = runtime.speech.transcribeSamples(pcm)
+            if (epoch != segmentEpoch) return
             if (asr.text.isBlank()) {
                 setState(WakeState.LISTENING)
                 return
             }
             runtime.updateServerState(phrase = asr.text)
             val identity = runtime.speech.identifySamples(identityPcm)
+            if (epoch != segmentEpoch) return
             lastIdentity = identity.status.name
             lastIdentityScore = identity.bestScore
             lastIdentityMargin = identity.margin
@@ -335,7 +372,7 @@ class WakeController internal constructor(
                 return
             }
             setState(WakeState.TRIGGERED)
-            answer(asr.text, identity)
+            answer(asr.text, identity, epoch)
             return
         }
         if (followUp) {
@@ -350,6 +387,7 @@ class WakeController internal constructor(
                 }
             }
             val identity = runtime.speech.identifySamples(idPcm)
+            if (epoch != segmentEpoch) return
             lastIdentity = identity.status.name
             lastIdentityScore = identity.bestScore
             lastIdentityMargin = identity.margin
@@ -364,12 +402,13 @@ class WakeController internal constructor(
                 return
             }
             val asr = runtime.speech.transcribeSamples(pcm)
+            if (epoch != segmentEpoch) return
             if (asr.text.isBlank()) {
                 setState(WakeState.LISTENING)
                 return
             }
             runtime.updateServerState(phrase = asr.text)
-            answer(asr.text, identity)
+            answer(asr.text, identity, epoch)
             return
         }
 
@@ -378,6 +417,7 @@ class WakeController internal constructor(
             runtime.speech.transcribeSamples(it).text
         }
         currentCoroutineContext().ensureActive()
+        if (epoch != segmentEpoch) return
         if (!match.matched) {
             phraseRejects++
             setState(WakeState.LISTENING)
@@ -404,6 +444,7 @@ class WakeController internal constructor(
             return
         }
         val identity = runtime.speech.identifySamples(identityPcm)
+        if (epoch != segmentEpoch) return
         lastIdentity = identity.status.name
         lastIdentityScore = identity.bestScore
         lastIdentityMargin = identity.margin
@@ -425,17 +466,21 @@ class WakeController internal constructor(
             "identity" to identity.status.name,
             "userId" to (identity.userId ?: ""),
         ))
-        answer(match.command, identity)
+        answer(match.command, identity, epoch)
     }
 
     private suspend fun answer(
         text: String,
         identity: SpeakerIdentity,
+        epoch: Long,
     ) {
         currentCoroutineContext().ensureActive()
+        if (epoch != segmentEpoch) return
         val answerStartedAt = SystemClock.elapsedRealtime()
         runtime.beginAnswer()
         setState(WakeState.THINKING)
+        runtime.updateServerState(stage = ServerStage.THINKING)
+        armStopWatcher()
         if (settings.getBool("wake_flash_screen")) runtime.requestDisplayWake()
         val principal = runtime.localPrincipalForWake()
             ?: error("local device token is missing")
@@ -472,18 +517,18 @@ class WakeController internal constructor(
             executionDeadline = System.currentTimeMillis() + 45_000,
             local = true,
         )
-        if (runtime.serverState.value.stage == ServerStage.CANCELLED) {
-            runtime.finishTrace(requestId, route = "cancelled", status = "cancelled", error = "cancelled")
-            setState(WakeState.FOLLOW_UP)
-            followUpUntil = SystemClock.elapsedRealtime() + settings.getInt("wake_followup_ms")
-            return
-        }
         val result = try {
             runtime.orchestrator.handle(
                 request,
                 wantAudio = false,
-                onTool = { name -> runtime.updateServerState(stage = ServerStage.TOOL, tool = toolDisplayName(name)) },
-                onToolDone = { _, _ -> runtime.updateServerState(stage = ServerStage.THINKING) },
+                onTool = { name ->
+                    if (epoch == segmentEpoch) {
+                        runtime.updateServerState(stage = ServerStage.TOOL, tool = toolDisplayName(name))
+                    }
+                },
+                onToolDone = { _, _ ->
+                    if (epoch == segmentEpoch) runtime.updateServerState(stage = ServerStage.THINKING)
+                },
             )
         } catch (e: CancellationException) {
             runtime.finishTrace(requestId, status = "cancelled", error = "cancelled")
@@ -496,6 +541,10 @@ class WakeController internal constructor(
             throw e
         }
         currentCoroutineContext().ensureActive()
+        if (epoch != segmentEpoch) {
+            runtime.finishTrace(requestId, route = result.route.orEmpty(), status = "cancelled", error = "cancelled")
+            return
+        }
         if (runtime.isAnswerCancelled() || runtime.serverState.value.stage == ServerStage.CANCELLED) {
             runtime.finishTrace(requestId, route = result.route.orEmpty(), status = "cancelled", error = "cancelled")
             setState(WakeState.LISTENING)
@@ -504,6 +553,10 @@ class WakeController internal constructor(
         }
         runtime.traces.stage(requestId, "answer")
         val answerText = result.text.orEmpty()
+        if (epoch != segmentEpoch) {
+            runtime.finishTrace(requestId, route = result.route.orEmpty(), status = "cancelled", error = "cancelled")
+            return
+        }
         runtime.updateServerState(stage = ServerStage.SPEAKING, reply = answerText)
         setState(WakeState.SPEAKING)
         var playbackError: String? = null
@@ -513,6 +566,10 @@ class WakeController internal constructor(
                 val wav = runtime.speech.synthesize(answerText)
                 runtime.metrics.observe("wake.tts_ms", (SystemClock.elapsedRealtime() - ttsStarted).toDouble())
                 currentCoroutineContext().ensureActive()
+                if (epoch != segmentEpoch) {
+                    runtime.finishTrace(requestId, route = result.route.orEmpty(), status = "cancelled", error = "cancelled")
+                    return
+                }
                 runtime.traces.stage(requestId, "tts")
                 val perceivedStart = segmentEndedAt.takeIf { it > 0 } ?: answerStartedAt
                 runtime.metrics.observe("wake.first_audio_ms", (SystemClock.elapsedRealtime() - perceivedStart).toDouble())
@@ -527,6 +584,10 @@ class WakeController internal constructor(
                 playbackError = e.message?.take(160) ?: "playback failed"
                 runtime.log.warn("wake_playback_failed", mapOf("error" to playbackError))
             }
+        }
+        if (epoch != segmentEpoch) {
+            runtime.finishTrace(requestId, route = result.route.orEmpty(), status = "cancelled", error = "cancelled")
+            return
         }
         runtime.metrics.observe("wake.answer_ms", (SystemClock.elapsedRealtime() - answerStartedAt).toDouble())
         val usage = runtime.llm.usageFor(requestId)
@@ -551,6 +612,81 @@ class WakeController internal constructor(
         runtime.updateServerStageIf(ServerStage.SPEAKING, ServerStage.IDLE)
         setState(WakeState.FOLLOW_UP)
         followUpUntil = SystemClock.elapsedRealtime() + settings.getInt("wake_followup_ms")
+    }
+
+    /**
+     * Arms the stop-word watcher for the answer that is about to run. The same
+     * capture session keeps producing frames; while the answer is thinking or
+     * speaking they are fed back into the VAD instead of being discarded.
+     */
+    private fun armStopWatcher() {
+        if (!settings.getBool("wake_stop_voice")) return
+        bargeIn = true
+        bargeJob = null
+        input?.reset()
+    }
+
+    private fun detectStopSegment(session: WakeInput, window: FloatArray) {
+        if (!bargeIn || input !== session) return
+        if (state != WakeState.THINKING && state != WakeState.SPEAKING) return
+        if (bargeJob?.isActive == true) return
+        val segments = session.accept(window)
+        if (segments.isEmpty()) return
+        val segment = segments.last()
+        val ms = segment.samples.size * 1000 / 16_000
+        // A stop word is short. A hundred-millisecond click is ignored and a
+        // long tail of Afina's own speech is not sent to ASR at all.
+        if (ms < 150 || ms > 2_500) return
+        val pcm = segment.samples.copyOf()
+        val epoch = segmentEpoch
+        val job = scope.launch {
+            try {
+                val text = runtime.speech.transcribeSamples(pcm).text
+                if (text.isBlank() || !StopPhrase.matches(text)) return@launch
+                if (epoch != segmentEpoch || !bargeIn || input !== session) return@launch
+                if (state != WakeState.THINKING && state != WakeState.SPEAKING) return@launch
+                runtime.log.info("wake_stop", mapOf(
+                    "text" to text.take(80),
+                    "speechMs" to ms,
+                    "stage" to state.name,
+                ))
+                runtime.stopAnswer()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                runtime.log.warn("wake_stop_failed", mapOf(
+                    "error" to (e.message ?: e.javaClass.simpleName).take(120),
+                ))
+            }
+        }
+        bargeJob = job
+        job.invokeOnCompletion { if (bargeJob === job) bargeJob = null }
+    }
+
+    /**
+     * Cancels the local answer job and puts the voice loop back into listening.
+     * Called by [AssistantRuntime.stopAnswer], so the dashboard button and the
+     * spoken "стоп" share one cancellation path.
+     */
+    private fun cancelCurrentAnswer(reason: String) {
+        val active = segmentJob != null || state == WakeState.THINKING || state == WakeState.SPEAKING
+        if (!active) return
+        segmentEpoch++
+        bargeIn = false
+        bargeJob = null
+        val job = segmentJob
+        segmentJob = null
+        job?.cancel(CancellationException(reason))
+        processing = false
+        phraseAudio = null
+        manualListen = false
+        manualUntil = 0
+        runCatching { input?.reset() }
+        paused = false
+        if (state == WakeState.THINKING || state == WakeState.SPEAKING) {
+            setState(WakeState.LISTENING)
+        }
+        runtime.log.info("wake_answer_cancelled", mapOf("reason" to reason))
     }
 
     private fun toolDisplayName(name: String): String = when {

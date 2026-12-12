@@ -454,8 +454,18 @@ class SettingsRegistry(private val store: CoreStore) {
                 "Z-score для фраз длиннее 1.5 с. Ниже — мягче.", "-0.15", min = -0.40, max = 0.10, step = 0.01,
             ),
             SettingDef(
+                "wake_stop_voice", SettingGroup.WAKE, SettingType.BOOL, "Остановка голосом",
+                "Сказать «стоп», «хватит» или «Афина, стоп» во время ответа, чтобы прервать речь и текущую задачу.",
+                "1",
+            ),
+            SettingDef(
                 "wake_source", SettingGroup.WAKE, SettingType.ENUM, "Источник микрофона",
                 "", "VOICE_RECOGNITION", choices = listOf("VOICE_RECOGNITION", "MIC", "UNPROCESSED", "VOICE_COMMUNICATION"),
+            ),
+            SettingDef(
+                "wake_aec", SettingGroup.WAKE, SettingType.BOOL, "Подавление эха",
+                "Системный AEC: не даёт Афине услышать собственную речь как команду «стоп».",
+                "1",
             ),
             SettingDef(
                 "wake_flash_screen", SettingGroup.WAKE, SettingType.BOOL, "Поднимать подсветку после ID",
