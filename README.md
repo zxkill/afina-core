@@ -233,7 +233,7 @@ cd source/android
 
 ```text
 source/android/      Android-приложение и локальный сервер
-docs/                API, протокол клиентов, каталог модулей
+docs/                API, протокол клиентов, контракт и каталог модулей
 modules/             Манифест каталога и публичный ключ модулей
 examples/            Минимальный клиент на Python
 scripts/             Сборка релиза и проверки
@@ -245,6 +245,7 @@ licenses/            Тексты лицензий сторонних компо
 
 - [Протокол клиентов](docs/CLIENT_PROTOCOL.md)
 - [HTTP API и OpenAPI](docs/API_SPEC.md)
+- [Контракт разработки модулей](docs/MODULE_CONTRACT.md)
 - [Каталог модулей](docs/INTEGRATIONS.md)
 - [Панель сервера](docs/SERVER_PANEL.md)
 - [Выпуск и обновления](docs/RELEASING.md)

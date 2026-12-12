@@ -8,10 +8,12 @@
 
 1. `README.md` — продукт, сборка, установка.
 2. `docs/CORE_INDEPENDENCE.md` — границы ядра и модулей, история разделения.
-3. `docs/INTEGRATIONS.md` — SDK модулей, манифест, установка, подпись, каталог.
-4. `docs/RELEASING.md` — версии, CI, GitHub Releases, ключи.
-5. `docs/API_SPEC.md` и `docs/CLIENT_PROTOCOL.md` — HTTP/WebSocket-контракт.
-6. `CONTRIBUTING.md` — правила PR и тестов.
+3. `docs/MODULE_CONTRACT.md` — **главный контракт разработки модулей**: манифест,
+   SDK, инструменты, триггеры, виджеты, права, сборка, подпись, проверка.
+4. `docs/INTEGRATIONS.md` — каталог, установка, подпись, OAuth, эксплуатация.
+5. `docs/RELEASING.md` — версии, CI, GitHub Releases, ключи.
+6. `docs/API_SPEC.md` и `docs/CLIENT_PROTOCOL.md` — HTTP/WebSocket-контракт.
+7. `CONTRIBUTING.md` — правила PR и тестов.
 
 ## Архитектурные инварианты
 
@@ -60,6 +62,9 @@ APK: `app/build/outputs/apk/debug/app-debug.apk`. Минимум: JDK 17, Androi
 `assembleDebug` подписан debug-ключом и для публикации не годится.
 
 ## Сборка и выпуск модуля
+
+Полный контракт — [`docs/MODULE_CONTRACT.md`](docs/MODULE_CONTRACT.md). Ниже —
+краткий путь; для нового модуля сначала прочитай контракт.
 
 ```powershell
 cd C:\Projects\AI_Jarvis\afina-core
