@@ -61,6 +61,7 @@ data class LlmProviderConfig(
 object BuiltinProviders {
     const val KILO_FREE_ID = "kilo-free"
     const val POLLINATIONS_FREE_ID = "pollinations-free"
+    const val OPENCODE_ID = "opencode"
 
     val kiloFree = LlmProviderConfig(
         id = KILO_FREE_ID,
@@ -101,6 +102,26 @@ object BuiltinProviders {
         outputUsdPer1M = 0.0,
         enabled = true,
     )
+
+    val opencodeZen = LlmProviderConfig(
+        id = OPENCODE_ID,
+        name = "OpenCode Zen",
+        type = "openai",
+        vendor = "opencode",
+        baseUrl = "https://opencode.ai/zen/v1",
+        model = "deepseek-v4.1-flash",
+        apiKey = "",
+        apiKey2 = "",
+        requiresApiKey = true,
+        maxContextTokens = 128_000,
+        maxOutputTokens = 2_048,
+        temperature = 0.4,
+        supportsStreaming = true,
+        supportsTools = true,
+        inputUsdPer1M = 0.30,
+        outputUsdPer1M = 1.20,
+        enabled = true,
+    )
 }
 
 @Serializable
@@ -109,6 +130,7 @@ data class LlmConfig(
     val providers: List<LlmProviderConfig> = listOf(
         BuiltinProviders.kiloFree,
         BuiltinProviders.pollinationsFree,
+        BuiltinProviders.opencodeZen,
         LlmProviderConfig(id = "mock", name = "Mock", type = "mock", vendor = "mock", model = "mock-core-1", enabled = true),
     ),
     val defaultProviderId: String = BuiltinProviders.KILO_FREE_ID,
@@ -315,10 +337,29 @@ class LlmGateway(
 
     private fun qualityFor(providerId: String): Double = when (providerId) {
         "groq" -> 0.95
+        "opencode" -> 0.90
+        "opencode-go" -> 0.85
         "openrouter-free" -> 0.75
         "kilo-free" -> 0.55
         "pollinations-free" -> 0.45
         else -> 0.50
+    }
+
+    /**
+     * The profile a fresh task should use. A paid profile explicitly selected
+     * as the default is honored even when Keyless free providers are healthy;
+     * that is the owner's opt-in to a reliable connection. Otherwise the best
+     * available free provider is used, with the configured profile as fallback.
+     */
+    private fun selectedProvider(category: String): LlmProviderConfig? {
+        val configured = providerFor(category)
+        val explicitPaid = configured != null &&
+            configured.enabled && configured.type != "mock" && configured.type != "test" &&
+            configured.id !in AUTO_PROVIDER_IDS &&
+            configured.requiresApiKey && hasCredentials(configured) &&
+            (category != "agent" || configured.supportsTools)
+        return if (hasExplicitTaskProfile(category) || explicitPaid) configured
+        else bestAutoProvider(category) ?: configured
     }
 
     private fun hasExplicitTaskProfile(category: String): Boolean =
@@ -428,17 +469,14 @@ class LlmGateway(
     fun isOffline(): Boolean = normalizedMode() == "offline"
 
     /** The profile used for free-form dialogue and the agent loop. */
-    fun activeProvider(): LlmProviderConfig? = providerFor("agent")
+    fun activeProvider(): LlmProviderConfig? = selectedProvider("agent")
 
     /**
      * User-facing LLM availability. It reports the last check with its
      * timestamp; it never claims a stale probe is a live connection.
      */
     fun userStatus(now: Long = System.currentTimeMillis()): JsonObject {
-        val configuredProvider = activeProvider()
-        val p = if (!hasExplicitTaskProfile("agent")) {
-            bestAutoProvider("agent") ?: configuredProvider
-        } else configuredProvider
+        val p = selectedProvider("agent")
         val today = runCatching { store.llmSpendToday() }.getOrDefault(0.0)
         val month = runCatching { store.llmSpendMonth() }.getOrDefault(0.0)
         val quota = config.dailyLimitUsd <= 0.0 || config.monthlyLimitUsd <= 0.0 ||
@@ -499,10 +537,8 @@ class LlmGateway(
 
     /** A one-shot, budgeted check used by the settings button. */
     suspend fun checkActive(): Map<String, Any?> {
-        val p = if (!hasExplicitTaskProfile("agent")) {
-            bestAutoProvider("agent") ?: activeProvider()
+        val p = selectedProvider("agent")
             ?: return mapOf("ok" to false, "error" to "Модель не настроена")
-        } else activeProvider() ?: return mapOf("ok" to false, "error" to "Модель не настроена")
         val result = testProfile(p.id, "Ответь одним словом: работает")
         return result + mapOf("mode" to normalizedMode(), "model" to p.model)
     }
@@ -520,8 +556,8 @@ class LlmGateway(
         autoSelect: Boolean = false,
     ): ProviderSnapshot? {
         val configured = providerOverride(profileOverride) ?: providerFor(category) ?: return null
-        val p = if (autoSelect && profileOverride == null && !hasExplicitTaskProfile(category)) {
-            bestAutoProvider(category) ?: configured
+        val p = if (autoSelect && profileOverride == null) {
+            selectedProvider(category) ?: configured
         } else configured
         return ProviderSnapshot(
             providerId = p.id, model = p.model, vendor = p.vendor, type = p.type,
@@ -572,6 +608,9 @@ class LlmGateway(
         }
         if (providers.none { it.id == BuiltinProviders.POLLINATIONS_FREE_ID }) {
             providers.add(BuiltinProviders.pollinationsFree)
+        }
+        if (providers.none { it.id == BuiltinProviders.OPENCODE_ID }) {
+            providers.add(BuiltinProviders.opencodeZen)
         }
         if (providers.isEmpty()) providers.add(BuiltinProviders.kiloFree)
         val selected = providers.firstOrNull { it.id == cfg.defaultProviderId && it.enabled }
@@ -839,9 +878,7 @@ class LlmGateway(
     }
 
     fun isCloudConfigured(task: String = "dialog"): Boolean {
-        val p = if (!hasExplicitTaskProfile(task)) {
-            bestAutoProvider(task) ?: providerFor(task)
-        } else providerFor(task)
+        val p = selectedProvider(task)
         return config.enabled && p != null && p.enabled && p.type != "mock" && p.type != "test" &&
             hasCredentials(p) &&
             (p.supportsTools || task != "agent")
@@ -882,11 +919,8 @@ class LlmGateway(
         val primary = try {
             if (snapshot != null) resolveSnapshot(snapshot)
             else {
-                val configured = providerOverride(profileOverride) ?: providerFor(category)
+                providerOverride(profileOverride) ?: selectedProvider(category)
                     ?: throw LlmException("provider_missing", "no provider configured for $category")
-                if (profileOverride == null && !hasExplicitTaskProfile(category)) {
-                    bestAutoProvider(category) ?: configured
-                } else configured
             }
         } catch (e: LlmException) {
             // A revoked snapshot must not turn an otherwise usable task into a
