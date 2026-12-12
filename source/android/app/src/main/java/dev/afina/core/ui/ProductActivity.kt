@@ -77,6 +77,7 @@ class ProductActivity : FragmentActivity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == ACCESS_UNLOCK_REQUEST && resultCode == RESULT_OK) {
             CoreApp.runtime.setAccessLocked(false, "device_credential")
+            syncWake()
         }
     }
 

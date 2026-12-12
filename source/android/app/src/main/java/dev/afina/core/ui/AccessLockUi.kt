@@ -129,6 +129,7 @@ fun promptUnlock(activity: FragmentActivity, runtime: AssistantRuntime) {
     val callback = object : BiometricPrompt.AuthenticationCallback() {
         override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
             runtime.setAccessLocked(false, "biometric")
+            activity.syncWake()
         }
 
         override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
