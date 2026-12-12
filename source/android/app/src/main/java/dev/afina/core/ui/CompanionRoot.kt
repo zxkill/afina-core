@@ -88,13 +88,14 @@ fun CompanionRoot(
         containerColor = MaterialTheme.colorScheme.background,
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
-            when (val state = boot) {
+            when (boot) {
                 BootState.Loading -> LoadingScreen()
                 BootState.Onboarding -> OnboardingScreen(
                     runtime = runtime,
                     api = api,
                     onRequestMic = onRequestMic,
                     onDone = {
+                        runtime.setAccessLocked(false, "onboarding")
                         boot = BootState.Ready
                         context.syncWake()
                     },
@@ -105,6 +106,7 @@ fun CompanionRoot(
                     api = api,
                     confirmDevice = confirmDevice,
                     onLoggedIn = {
+                        runtime.setAccessLocked(false, "login")
                         tab = initialTab
                         boot = BootState.Ready
                     },
