@@ -11,7 +11,9 @@ import dev.afina.core.model.IdentityStatus
 import dev.afina.core.model.InputType
 import dev.afina.core.model.ServerStage
 import dev.afina.core.model.SpeakerIdentity
+import dev.afina.core.ui.pausePlayback
 import dev.afina.core.ui.playWavBlocking
+import dev.afina.core.ui.resumePlayback
 import dev.afina.core.wavBytes
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -27,6 +29,7 @@ import java.util.UUID
 import kotlin.concurrent.thread
 import kotlin.math.PI
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 /**
  * Desk wake-word controller: AudioRecord + Silero VAD + GigaAM CTC + matcher +
@@ -50,6 +53,7 @@ class WakeController internal constructor(
     private val lock = Any()
     private val matcher = WakeMatcher { settings.wakePhrases() }
     private val ring = RingBuffer(16_000 * 32)
+    private val stopRing = RingBuffer(16_000 * 2)
 
     @Volatile private var running = false
     @Volatile private var manualListen = false
@@ -63,6 +67,11 @@ class WakeController internal constructor(
     @Volatile private var segmentEpoch = 0L
     @Volatile private var bargeIn = false
     @Volatile private var bargeJob: Job? = null
+    @Volatile private var stopWindowActive = false
+    @Volatile private var stopWindowUntil = 0L
+    @Volatile private var lastStopWindowAt = 0L
+    @Volatile private var echoRatio = -1f
+    @Volatile private var voiceWindows = 0
     private var reader: Thread? = null
     @Volatile private var segmentJob: Job? = null
     private var followUpUntil = 0L
@@ -158,6 +167,8 @@ class WakeController internal constructor(
         bargeIn = false
         bargeJob?.cancel()
         bargeJob = null
+        stopWindowActive = false
+        runCatching { resumePlayback() }
         segmentEpoch++
         val old = input
         input = null
@@ -258,6 +269,13 @@ class WakeController internal constructor(
                 }
             }
             if (paused || muted) {
+                if (stopWindowActive && now > stopWindowUntil && bargeJob?.isActive != true) {
+                    stopWindowActive = false
+                    echoRatio = -1f
+                    voiceWindows = 0
+                    runCatching { resumePlayback() }
+                    Log.i("AfinaWake", "listen_window timeout")
+                }
                 val watchStop = !muted && bargeIn && input === session &&
                     (state == WakeState.THINKING || state == WakeState.SPEAKING) &&
                     !runtime.isEffectivelyLocked()
@@ -272,7 +290,10 @@ class WakeController internal constructor(
                         stopFilled += take
                         if (stopFilled == 512) {
                             stopFilled = 0
-                            detectStopSegment(session, vadFrame)
+                            stopRing.append(vadFrame)
+                            if (!checkVoiceGate(vadFrame)) {
+                                detectStopSegment(session, vadFrame)
+                            }
                         }
                     }
                 } else {
@@ -326,6 +347,12 @@ class WakeController internal constructor(
                 if (input === session && epoch == segmentEpoch) {
                     bargeIn = false
                     bargeJob = null
+                    if (stopWindowActive) {
+                        stopWindowActive = false
+                        runCatching { resumePlayback() }
+                    }
+                    echoRatio = -1f
+                    voiceWindows = 0
                     processing = false
                     if (state == WakeState.LISTENING || state == WakeState.FOLLOW_UP) {
                         session.reset()
@@ -625,7 +652,50 @@ class WakeController internal constructor(
         if (!settings.getBool("wake_stop_voice")) return
         bargeIn = true
         bargeJob = null
+        stopWindowActive = false
+        lastStopWindowAt = 0
+        echoRatio = -1f
+        voiceWindows = 0
+        stopRing.clear()
         input?.reset()
+    }
+
+    /**
+     * Energy gate tuned against the currently playing TTS chunk. It catches a
+     * user who speaks over the answer even before ASR can make sense of the
+     * echo, and immediately opens an echo-free listening window.
+     */
+    private fun checkVoiceGate(window: FloatArray): Boolean {
+        if (state != WakeState.SPEAKING || stopWindowActive) return false
+        val tts = runtime.serverState.value.ttsLevel
+        if (tts < 0.02f) {
+            voiceWindows = 0
+            return false
+        }
+        var sum = 0.0
+        for (value in window) sum += value.toDouble() * value
+        val mic = sqrt(sum / window.size).toFloat()
+        if (mic < 0.01f) {
+            voiceWindows = 0
+            return false
+        }
+        val ratio = mic / tts
+        val base = echoRatio
+        if (base < 0f) {
+            echoRatio = ratio
+            return false
+        }
+        if (ratio <= base * 1.3f) echoRatio = base * 0.99f + ratio * 0.01f
+        if (ratio > base * 1.6f + 0.08f) {
+            voiceWindows = minOf(voiceWindows + 1, 12)
+        } else {
+            voiceWindows = maxOf(voiceWindows - 1, 0)
+        }
+        if (voiceWindows < 6) return false
+        voiceWindows = 0
+        if (!openStopWindow()) return false
+        Log.i("AfinaWake", "level_window mic=$mic tts=$tts ratio=$ratio base=$base")
+        return true
     }
 
     private fun detectStopSegment(session: WakeInput, window: FloatArray) {
@@ -634,31 +704,46 @@ class WakeController internal constructor(
         if (bargeJob?.isActive == true) return
         val segments = session.accept(window)
         if (segments.isEmpty()) return
-        val segment = segments.last()
+        val segment = segments.lastOrNull { it.samples.size in 2_400..64_000 }
+        if (segment == null) {
+            Log.d("AfinaWake", "stop_segment_skipped sizes=${segments.joinToString(",") { it.samples.size.toString() }}")
+            return
+        }
         val ms = segment.samples.size * 1000 / 16_000
-        // A stop word is short. A hundred-millisecond click is ignored and a
-        // long tail of Afina's own speech is not sent to ASR at all.
-        if (ms < 150 || ms > 2_500) return
-        val pcm = segment.samples.copyOf()
+        val pcm = stopRing.withPreRoll(
+            segment.samples, segment.samplesSinceStart,
+            minOf(settings.getInt("wake_preroll_ms"), 200) * 16,
+        )
+        val answer = if (state == WakeState.SPEAKING) runtime.serverState.value.lastReply else ""
         val epoch = segmentEpoch
         val job = scope.launch {
             try {
                 val text = runtime.speech.transcribeSamples(pcm).text
-                if (text.isBlank() || !StopPhrase.matches(text)) {
-                    if (text.isNotBlank()) {
-                        Log.d("AfinaWake", "stop_candidate_rejected tokens=${WakeMatcher.tokenize(text).size} ms=$ms")
-                    }
+                val match = StopPhrase.match(text, answer)
+                if (match != null) {
+                    if (epoch != segmentEpoch || !bargeIn || input !== session) return@launch
+                    if (state != WakeState.THINKING && state != WakeState.SPEAKING) return@launch
+                    Log.i("AfinaWake", "voice_stop stage=${state.name} ms=$ms prefixed=${match.prefixed}")
+                    runtime.log.info("wake_stop", mapOf(
+                        "text" to text.take(80),
+                        "speechMs" to ms,
+                        "stage" to state.name,
+                        "prefixed" to match.prefixed,
+                    ))
+                    runtime.stopAnswer()
                     return@launch
                 }
-                if (epoch != segmentEpoch || !bargeIn || input !== session) return@launch
-                if (state != WakeState.THINKING && state != WakeState.SPEAKING) return@launch
-                Log.i("AfinaWake", "voice_stop stage=${state.name} ms=$ms")
-                runtime.log.info("wake_stop", mapOf(
-                    "text" to text.take(80),
-                    "speechMs" to ms,
-                    "stage" to state.name,
-                ))
-                runtime.stopAnswer()
+                val echo = StopPhrase.isEcho(text, answer)
+                // Temporary diagnostic for tuning barge-in; remove the text
+                // before a public release.
+                Log.d("AfinaWake", "stop_candidate_rejected tokens=${WakeMatcher.tokenize(text).size} echo=$echo ms=$ms text=${text.take(60)}")
+                if (state == WakeState.SPEAKING && !echo && text.isNotBlank() &&
+                    WakeMatcher.tokenize(text).size <= 6 &&
+                    epoch == segmentEpoch && bargeIn && input === session &&
+                    !runtime.isEffectivelyLocked()
+                ) {
+                    openStopWindow()
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
@@ -672,6 +757,28 @@ class WakeController internal constructor(
     }
 
     /**
+     * Pauses the speaker for a short clean listening window. The user hears
+     * silence and can repeat "стоп" without competing with the answer; if no
+     * stop arrives, playback resumes where it left off.
+     */
+    @Synchronized
+    private fun openStopWindow(): Boolean {
+        val now = SystemClock.elapsedRealtime()
+        if (stopWindowActive || now - lastStopWindowAt < 2_000) return false
+        if (!bargeIn || state != WakeState.SPEAKING || runtime.isEffectivelyLocked()) return false
+        stopWindowActive = true
+        stopWindowUntil = now + 2_500
+        lastStopWindowAt = now
+        echoRatio = -1f
+        voiceWindows = 0
+        runCatching { input?.reset() }
+        stopRing.clear()
+        pausePlayback()
+        Log.i("AfinaWake", "listen_window open")
+        return true
+    }
+
+    /**
      * Cancels the local answer job and puts the voice loop back into listening.
      * Called by [AssistantRuntime.stopAnswer], so the dashboard button and the
      * spoken "стоп" share one cancellation path.
@@ -682,6 +789,9 @@ class WakeController internal constructor(
         segmentEpoch++
         bargeIn = false
         bargeJob = null
+        stopWindowActive = false
+        echoRatio = -1f
+        voiceWindows = 0
         val job = segmentJob
         segmentJob = null
         job?.cancel(CancellationException(reason))
