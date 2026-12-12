@@ -136,3 +136,8 @@ state-changing запросов — `X-Request-Id`, `X-Nonce`, `X-Timestamp` (о
   `memory_profile` показывает атрибуты, а при их отсутствии — активные факты.
 - **LLM 503:** внешний провайдер (Kilo/Pollinations); маршрутизация и модули
   работают без него, но диалог вернёт `llm_unavailable`.
+- **«Установите приложение „Часы“»:** на устройстве нет обработчика
+  `android.intent.action.SET_TIMER`/`SET_ALARM`. Установи Samsung Clock
+  (`com.sec.android.app.clockpackage`) или другой обработчик и проверь
+  `adb shell cmd package resolve-activity --brief -a android.intent.action.SET_TIMER`.
+  Ядро не открывает таймер само: оно передаёт его системному приложению.
