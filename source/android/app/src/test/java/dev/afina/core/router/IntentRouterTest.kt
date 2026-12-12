@@ -29,6 +29,13 @@ class IntentRouterTest {
         assertEquals("date.weekday", router.route("какой сегодня день").intent)
     }
 
+    @Test fun capabilitiesAndIdentityAreDifferentSmallTalkIntents() {
+        assertEquals("smalltalk.help", router.route("что ты умеешь").intent)
+        assertEquals("smalltalk.help", router.route("твои возможности").intent)
+        assertEquals("smalltalk.identity", router.route("кто ты").intent)
+        assertEquals("smalltalk.identity", router.route("как тебя зовут").intent)
+    }
+
     @Test fun manifestTriggersRouteToModule() {
         val triggerRouter = IntentRouter()
         triggerRouter.updateTriggers(listOf(

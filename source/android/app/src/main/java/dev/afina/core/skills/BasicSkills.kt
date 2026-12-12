@@ -41,14 +41,18 @@ class SmallTalkSkill : Skill {
         val name = context.request.effectiveUserId
             ?.let { context.store.getUser(it)?.displayName }
             ?.takeIf { context.request.principal.role != Role.GUEST }
-        val text = when (context.params["_intent"]) {
+        val text = text(context.params["_intent"], name)
+        return SkillOutcome(text)
+    }
+
+    companion object {
+        fun text(intent: String?, name: String?): String = when (intent) {
             "smalltalk.greeting" -> if (name != null) "Здравствуйте, $name. Чем помочь?" else "Здравствуйте. Чем помочь?"
             "smalltalk.thanks" -> "Пожалуйста."
-            "smalltalk.wellbeing" -> "Работаю штатно. Готов помочь с временем, датой, калькулятором, списками покупок, напоминаниями и громкостью."
-            "smalltalk.identity" -> "Я цифровое ядро вашего помощника. Работаю на Fold 5, личные данные храню локально и не передаю их без разрешения. Умею время, дату, калькулятор, списки покупок, напоминания, громкость и диагностику."
-            "smalltalk.help" -> "Доступно: время и дата, время в другом городе, калькулятор, личный и семейный список покупок, напоминания, громкость устройства и диагностика для администратора."
+            "smalltalk.wellbeing" -> "Всё в порядке, спасибо. Чем помочь?"
+            "smalltalk.identity" -> "Я Афина, ваш персональный помощник. Помогаю с повседневными делами: временем, напоминаниями, списками, погодой, почтой и памятью. Скажите, что нужно."
+            "smalltalk.help" -> "Могу подсказать время и дату, посчитать, поставить напоминание, помочь со списком покупок, погодой, почтой и памятью. Просто скажите, что нужно."
             else -> "Готов помочь."
         }
-        return SkillOutcome(text)
     }
 }

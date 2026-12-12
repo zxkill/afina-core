@@ -496,8 +496,11 @@ class IntentRouter(private val clock: () -> Long = { System.currentTimeMillis() 
         if (rx("^(спасибо|благодарю|thanks|thank you)").containsMatchIn(t)) {
             out += RoutedIntent("smalltalk.thanks", "smalltalk", 0.95f, reason = "thanks")
         }
-        if (rx("(кто ты|как тебя зовут|твое имя|что ты умеешь|твои возможности|помощь|help)").containsMatchIn(t)) {
+        if (rx("(кто ты|как тебя зовут|твое имя)").containsMatchIn(t)) {
             out += RoutedIntent("smalltalk.identity", "smalltalk", 0.9f, reason = "identity")
+        }
+        if (rx("(что ты умеешь|твои возможности|помощь|help)").containsMatchIn(t)) {
+            out += RoutedIntent("smalltalk.help", "smalltalk", 0.9f, reason = "help")
         }
         if (rx("(как дела|как ты|как настроение)").containsMatchIn(t) && t.length < 40) {
             out += RoutedIntent("smalltalk.wellbeing", "smalltalk", 0.88f, reason = "wellbeing")
