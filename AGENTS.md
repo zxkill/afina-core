@@ -93,6 +93,13 @@ python scripts/package_module.py ..\afina-module-weather --key ..\secrets\afina-
 
 ## Релиз ядра
 
+Пока владелец ведёт одну ветку `main` и одну официальную подпись. Не создавай
+релизную ветку и не генерируй новый ключ. Для установки на уже используемый
+телефон без потери данных запусти workflow `Signed development APK`
+(`.github/workflows/signed-dev.yml`), скачай `afina-core-signed-dev` и обнови
+через `adb install -r`: подпись совпадает с GitHub Releases, данные сохраняются.
+Локальный debug APK для такого обновления не подходит.
+
 1. Поднять `versionCode` и `versionName` в
    `source/android/app/build.gradle.kts`.
 2. Добавить `docs/releases/v<версия>.md`, запись в `CHANGELOG.md`; обновить
