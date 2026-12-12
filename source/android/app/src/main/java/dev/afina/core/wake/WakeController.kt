@@ -3,6 +3,7 @@
 import android.content.Context
 import android.os.Process
 import android.os.SystemClock
+import android.util.Log
 import dev.afina.core.app.AssistantRuntime
 import dev.afina.core.model.AuthLevel
 import dev.afina.core.model.CoreRequest
@@ -140,6 +141,7 @@ class WakeController internal constructor(
             "phrases" to settings.wakePhrases().size,
             "strict" to settings.getBool("wake_strict_voice"),
         ))
+        Log.i("AfinaWake", "started source=${settings.getEnum("wake_source")} aec=${session.echoCancel}")
         return true
     }
 
@@ -642,9 +644,15 @@ class WakeController internal constructor(
         val job = scope.launch {
             try {
                 val text = runtime.speech.transcribeSamples(pcm).text
-                if (text.isBlank() || !StopPhrase.matches(text)) return@launch
+                if (text.isBlank() || !StopPhrase.matches(text)) {
+                    if (text.isNotBlank()) {
+                        Log.d("AfinaWake", "stop_candidate_rejected tokens=${WakeMatcher.tokenize(text).size} ms=$ms")
+                    }
+                    return@launch
+                }
                 if (epoch != segmentEpoch || !bargeIn || input !== session) return@launch
                 if (state != WakeState.THINKING && state != WakeState.SPEAKING) return@launch
+                Log.i("AfinaWake", "voice_stop stage=${state.name} ms=$ms")
                 runtime.log.info("wake_stop", mapOf(
                     "text" to text.take(80),
                     "speechMs" to ms,
@@ -686,6 +694,7 @@ class WakeController internal constructor(
         if (state == WakeState.THINKING || state == WakeState.SPEAKING) {
             setState(WakeState.LISTENING)
         }
+        Log.i("AfinaWake", "answer_cancelled reason=$reason")
         runtime.log.info("wake_answer_cancelled", mapOf("reason" to reason))
     }
 
