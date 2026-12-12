@@ -193,7 +193,6 @@ private fun traceTitle(trace: RequestTrace): String = when {
     trace.route == "time_now" -> "Время"
     trace.route == "weather_now" -> "Погода"
     trace.route == "llm_fallback" -> "Диалог"
-    trace.route.startsWith("memory") -> "Память"
     trace.route.startsWith("device") -> "Устройство"
     trace.route.startsWith("email") || trace.route.contains("mail") -> "Почта"
     trace.route.isNotBlank() -> trace.route
@@ -1244,18 +1243,6 @@ fun CapabilitiesScreen(
 
         Text("Модели и данные", style = MaterialTheme.typography.titleMedium)
         PanelLink("Языковые модели", "Провайдер, модель, лимиты и расход") { onOpenPage("llm") }
-        if (integrations.any { it.id == "memory" && it.enabled }) {
-            PanelLink("Память", "Личные факты, профиль и проекты") { onOpenPage("memory") }
-        }
-        PanelLink("Каталог модулей", "Скачать дополнительные расширения") { onOpenPage("catalog") }
-        PanelLink("Интеграции", "Настройки и удаление установленных расширений") { onOpenPage("integrations") }
-        PanelLink("Функции телефона", "Будильники, таймеры, календарь, контакты и разрешения Android") {
-            onOpenPage("phone_permissions")
-        }
-
-        Text("Доступ и сервер", style = MaterialTheme.typography.titleMedium)
-        PanelLink("Профиль", "Пользователь, пароль, выход") { onOpenPage("profile") }
-        PanelLink("Пользователи", "Создание и роли членов семьи") { onOpenPage("users") }
         PanelLink("Безопасность", "Память, подтверждения, доступ") { onOpenPage("security") }
         PanelLink("Сервер", "Адрес, сопряжение, запуск") { onOpenPage("server") }
         PanelLink("Экран и дашборд", "Постоянный экран и панель на столе") { onOpenPage("display") }

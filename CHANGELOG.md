@@ -3,6 +3,12 @@
 Все заметные изменения Афины Core. Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версии соответствуют тегам GitHub Releases.
 
+## [0.6.14] — 2026-12-12
+
+- First fully separated core/modules release.
+- Manifest triggers, no domain code or tables in the core.
+- Weather 0.2.3, memory 0.4.6, mail 0.2.2.
+
 ## [0.6.12] — 2026-12-12
 
 - Manifest triggers and module-driven voice routing.
