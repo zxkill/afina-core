@@ -68,19 +68,11 @@ class AssistantService : Service() {
         if (intent?.action == ACTION_WAKE_MUTE) {
             val muted = !runtime.settings.getBool("wake_mute")
             runtime.settings.setBool("wake_mute", muted)
-            wakeController?.refreshMute()
-            updateNotification(
-                when {
-                    muted -> "Сервер работает • микрофон выключен"
-                    wakeActive -> "Сервер работает • слушаю"
-                    else -> "Сервер работает"
-                },
-            )
+            refreshWake()
             return START_STICKY
         }
         if (intent?.action == ACTION_WAKE_REFRESH) {
-            wakeController?.refreshMute()
-            updateNotification(if (wakeActive) "Сервер работает • слушаю" else "Сервер работает")
+            refreshWake()
             return START_STICKY
         }
         if (intent?.action == ACTION_PAIR) {
@@ -112,7 +104,7 @@ class AssistantService : Service() {
                 if (runtime.isServerRunning()) advertise()
                 updateNotification(
                     if (runtime.isServerRunning())
-                        if (wakeActive) "Сервер работает • слушаю: ${runtime.boundAddress}:8443"
+                        if (wakeActive) wakeNotification()
                         else "Сервер работает: ${runtime.boundAddress}:8443"
                     else "Сервер не запустился. Проверьте журнал."
                 )
@@ -124,17 +116,29 @@ class AssistantService : Service() {
         return START_STICKY
     }
 
+    private fun refreshWake() {
+        wakeController?.refreshMute()
+        updateNotification(wakeNotification())
+    }
+
+    private fun wakeNotification() = when {
+        !wakeActive -> "Сервер работает"
+        runtime.settings.getBool("wake_mute") -> "Сервер работает • микрофон выключен"
+        wakeController?.currentState() == dev.afina.core.wake.WakeState.ERROR -> "Микрофон недоступен"
+        else -> "Сервер работает • слушаю"
+    }
+
     private fun startWakeForeground() {
         val speech = runtime.speech.status()
         if (!runtime.hasAdmin() || runtime.manualCaptureActive ||
             !runtime.settings.getBool("wake_enabled") || !speech.asrLoaded || !speech.vadLoaded
         ) return
         if (wakeActive) {
-            wakeController?.refreshMute()
+            refreshWake()
             return
         }
         try {
-            startForegroundWithTypes(WAKE_TYPES, "Сервер работает • слушаю")
+            startForegroundWithTypes(WAKE_TYPES, "Сервер работает")
             wakeActive = true
         } catch (e: Throwable) {
             wakeActive = false
@@ -143,14 +147,21 @@ class AssistantService : Service() {
             updateNotification("Микрофон недоступен: откройте приложение")
             return
         }
-        val controller = wakeController ?: WakeController(this, runtime).also { wakeController = it }
+        val controller = wakeController ?: WakeController(this, runtime) {
+            android.os.Handler(mainLooper).post {
+                if (wakeActive && wakeController?.currentState() == dev.afina.core.wake.WakeState.ERROR) {
+                    updateNotification("Микрофон недоступен")
+                }
+            }
+        }.also { wakeController = it }
         val ok = controller.start()
         if (!ok) {
             wakeActive = false
             stopWake()
+            updateNotification("Микрофон недоступен")
             return
         }
-        updateNotification(if (runtime.settings.getBool("wake_mute")) "Сервер работает • микрофон выключен" else "Сервер работает • слушаю")
+        updateNotification(wakeNotification())
     }
 
     private fun stopWake() {

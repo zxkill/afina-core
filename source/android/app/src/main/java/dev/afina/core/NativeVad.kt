@@ -9,6 +9,7 @@ import java.io.File
 class NativeVad(private val context: Context) {
     private var vad: Vad? = null
 
+    @Synchronized
     fun load(): Double {
         val model = File(ModelStore.speakerDir(context), "silero_vad_v5.onnx")
         require(model.isFile) { "VAD model not found: ${model.absolutePath}" }
@@ -31,8 +32,9 @@ class NativeVad(private val context: Context) {
         return (System.nanoTime() - t0) / 1e6
     }
 
-    /** Returns the longest speech segment, or null when no speech is found. */
-    fun longestSpeech(samples: FloatArray): FloatArray? {
+    /** Enrollment uses a single speaker sample. Dictation keeps pauses between speech regions. */
+    @Synchronized
+    fun speech(samples: FloatArray, longestOnly: Boolean = false): FloatArray? {
         val v = vad ?: return null
         v.reset()
         var pos = 0
@@ -43,14 +45,19 @@ class NativeVad(private val context: Context) {
         }
         v.flush()
         var best: FloatArray? = null
+        var first = samples.size
+        var end = 0
         while (!v.empty()) {
             val seg = v.front()
+            first = minOf(first, seg.start.toInt())
+            end = maxOf(end, seg.start.toInt() + seg.samples.size)
             if (best == null || seg.samples.size > best.size) best = seg.samples
             v.pop()
         }
-        return best
+        return if (longestOnly) best else speechRange(samples, first, end)
     }
 
+    @Synchronized
     fun release() {
         vad?.release(); vad = null
     }
@@ -69,6 +76,7 @@ class StreamingVadSession(
 ) {
     private var vad: Vad? = null
 
+    @Synchronized
     fun load(): Double {
         val model = File(ModelStore.speakerDir(context), "silero_vad_v5.onnx")
         require(model.isFile) { "VAD model not found: ${model.absolutePath}" }
@@ -91,25 +99,39 @@ class StreamingVadSession(
         return (System.nanoTime() - t0) / 1e6
     }
 
-    fun accept(window: FloatArray): List<FloatArray> {
+    private var fed = 0L
+
+    @Synchronized
+    fun accept(window: FloatArray): List<Segment> {
         val v = vad ?: return emptyList()
         require(window.size == 512) { "VAD window must be 512 samples, got ${window.size}" }
         v.acceptWaveform(window)
-        val out = ArrayList<FloatArray>(1)
+        fed += window.size
+        val out = ArrayList<Segment>(1)
         while (!v.empty()) {
-            out += v.front().samples
+            val segment = v.front()
+            out += Segment(segment.samples, (fed - segment.start).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt())
             v.pop()
         }
         return out
     }
 
-    fun isSpeech(): Boolean = vad?.isSpeechDetected() ?: false
+    data class Segment(val samples: FloatArray, val samplesSinceStart: Int)
 
+    @Synchronized
     fun reset() {
+        fed = 0
         vad?.reset()
     }
 
+    @Synchronized
     fun release() {
         vad?.release(); vad = null
     }
+}
+
+internal fun speechRange(samples: FloatArray, first: Int, end: Int): FloatArray? {
+    val start = first.coerceAtLeast(0)
+    val stop = end.coerceAtMost(samples.size)
+    return if (start < stop) samples.copyOfRange(start, stop) else null
 }

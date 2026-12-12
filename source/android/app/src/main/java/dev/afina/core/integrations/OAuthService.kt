@@ -23,7 +23,12 @@ import java.util.concurrent.ConcurrentHashMap
  * Secrets (refresh/access tokens) are stored in the encrypted per-user blob and
  * never returned to the client.
  */
-class OAuthService(private val store: CoreStore) {
+class OAuthService internal constructor(
+    private val store: CoreStore,
+    private val exchange: (String, Map<String, String>) -> JsonObject?,
+) {
+    constructor(store: CoreStore) : this(store, ::postForm)
+
 
     data class TokenOutcome(
         val token: String?,
@@ -44,6 +49,7 @@ class OAuthService(private val store: CoreStore) {
         val clientSecret: String,
         val tokenUrl: String,
         val createdAt: Long,
+        val claimed: java.util.concurrent.atomic.AtomicBoolean = java.util.concurrent.atomic.AtomicBoolean(),
     )
 
     private val pending = ConcurrentHashMap<String, Pending>()
@@ -111,7 +117,7 @@ class OAuthService(private val store: CoreStore) {
     }
 
     suspend fun callback(moduleId: String, code: String, state: String): CallbackResult {
-        val entry = pending.remove(state)
+        val entry = pending[state]
             ?: return CallbackResult(false, "Состояние OAuth истекло. Начните подключение заново.")
         if (entry.moduleId != moduleId) return CallbackResult(false, "Модуль не совпадает.")
         if (System.currentTimeMillis() - entry.createdAt > 10 * 60_000) {
@@ -121,24 +127,34 @@ class OAuthService(private val store: CoreStore) {
         if (manifest != null && !ModuleManifests.validate(manifest).ok) {
             return CallbackResult(false, "Манифест модуля повреждён.")
         }
-        val response = postForm(entry.tokenUrl, linkedMapOf(
+        val fields = linkedMapOf(
             "code" to code,
             "client_id" to entry.clientId,
             "redirect_uri" to entry.redirectUri,
             "grant_type" to "authorization_code",
             "code_verifier" to entry.verifier,
-        ))
-        val access = response?.string("access_token")
-            ?: return CallbackResult(false, "Google не выдал access_token: ${response?.string("error") ?: "нет ответа"}")
-        val refresh = response.string("refresh_token")
-        val expires = response["expires_in"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 3600
-        val merged = secrets(entry.userId, moduleId).toMutableMap()
-        merged["accessToken"] = JsonPrimitive(access)
-        merged["accessTokenExpiresAt"] = JsonPrimitive(System.currentTimeMillis() + expires * 1000)
-        if (!refresh.isNullOrBlank()) merged["refreshToken"] = JsonPrimitive(refresh)
-        store.saveIntegrationSecrets(entry.userId, moduleId, JsonObject(merged).toString())
-        store.updateUserIntegration(entry.userId, moduleId, status = "connected", clearError = true)
-        return CallbackResult(true, "Подключено. Можно закрыть это окно и вернуться в Companion.")
+        )
+        if (entry.clientSecret.isNotBlank()) fields["client_secret"] = entry.clientSecret
+        if (!entry.claimed.compareAndSet(false, true)) return CallbackResult(false, "Ссылка уже использована.")
+        // Keep the entry visible to disconnect while the network request is in flight.
+        val response = exchange(entry.tokenUrl, fields)
+        synchronized(this) {
+            if (!pending.remove(state, entry)) return CallbackResult(false, "Подключение отменено.")
+            val access = response?.string("access_token")
+                ?: return CallbackResult(false, "Google не выдал access_token: ${response?.string("error") ?: "нет ответа"}")
+            val refresh = response.string("refresh_token")
+            val expires = response["expires_in"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 3600
+            if (refresh.isNullOrBlank()) {
+                return CallbackResult(false, "Сервис не выдал токен обновления. Подключите аккаунт повторно.")
+            }
+            val merged = secrets(entry.userId, moduleId).toMutableMap()
+            merged["accessToken"] = JsonPrimitive(access)
+            merged["accessTokenExpiresAt"] = JsonPrimitive(System.currentTimeMillis() + expires * 1000)
+            merged["refreshToken"] = JsonPrimitive(refresh)
+            store.saveIntegrationSecrets(entry.userId, moduleId, JsonObject(merged).toString())
+            store.updateUserIntegration(entry.userId, moduleId, status = "connected", clearError = true)
+            return CallbackResult(true, "Подключено. Можно закрыть это окно и вернуться в Companion.")
+        }
     }
 
     /** Returns a valid access token, refreshing it when needed. */
@@ -155,29 +171,38 @@ class OAuthService(private val store: CoreStore) {
             ?: return TokenOutcome(null, "unauthorized", "Подключите аккаунт заново: нет refresh token.")
         val settings = settings(userId, manifest.id)
         val clientId = settings.string("clientId") ?: auth.string("clientId").orEmpty()
-        val clientSecret = settings.string("clientSecret") ?: secrets.string("clientSecret").orEmpty()
+        val clientSecret = settings.string("clientSecret") ?: secrets.string("clientSecret") ?: auth.string("clientSecret").orEmpty()
         val tokenUrl = auth.string("tokenUrl") ?: return TokenOutcome(null, "not_configured", "Нет token URL.")
         if (clientId.isBlank()) return TokenOutcome(null, "not_configured", "Не задан client_id.")
-        val response = postForm(tokenUrl, linkedMapOf(
+        val fields = linkedMapOf(
             "client_id" to clientId,
-            "client_secret" to clientSecret,
             "refresh_token" to refresh,
             "grant_type" to "refresh_token",
-        )) ?: return TokenOutcome(null, "network", "Не удалось обновить токен.")
+        )
+        if (clientSecret.isNotBlank()) fields["client_secret"] = clientSecret
+        val response = exchange(tokenUrl, fields)
+            ?: return TokenOutcome(null, "network", "Не удалось обновить токен.")
         val fresh = response.string("access_token")
             ?: return TokenOutcome(null, "unauthorized", response.string("error") ?: "Токен отклонён.")
         val ttl = response["expires_in"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 3600
-        val merged = secrets.toMutableMap()
-        merged["accessToken"] = JsonPrimitive(fresh)
-        merged["accessTokenExpiresAt"] = JsonPrimitive(System.currentTimeMillis() + ttl * 1000)
-        store.saveIntegrationSecrets(userId, manifest.id, JsonObject(merged).toString())
-        return TokenOutcome(fresh)
+        synchronized(this) {
+            val merged = secrets(userId, manifest.id).toMutableMap()
+            if (merged["refreshToken"] != secrets["refreshToken"]) {
+                return TokenOutcome(null, "unauthorized", "Подключение аккаунта изменилось.")
+            }
+            merged["accessToken"] = JsonPrimitive(fresh)
+            merged["accessTokenExpiresAt"] = JsonPrimitive(System.currentTimeMillis() + ttl * 1000)
+            store.saveIntegrationSecrets(userId, manifest.id, JsonObject(merged).toString())
+            return TokenOutcome(fresh)
+        }
     }
 
     fun isAuthorized(userId: String, moduleId: String): Boolean =
         !secrets(userId, moduleId).string("refreshToken").isNullOrBlank()
 
+    @Synchronized
     fun disconnect(userId: String, moduleId: String) {
+        pending.entries.removeIf { it.value.userId == userId && it.value.moduleId == moduleId }
         val merged = secrets(userId, moduleId).toMutableMap()
         merged.remove("accessToken")
         merged.remove("refreshToken")
@@ -201,22 +226,31 @@ class OAuthService(private val store: CoreStore) {
         pending.entries.removeIf { it.value.createdAt < cutoff }
     }
 
-    private fun postForm(url: String, fields: Map<String, String>): JsonObject? {
-        return try {
-            val body = fields.entries.joinToString("&") { "${enc(it.key)}=${enc(it.value)}" }
-            val conn = URL(url).openConnection(Proxy.NO_PROXY) as HttpURLConnection
-            conn.requestMethod = "POST"
-            conn.connectTimeout = 10_000
-            conn.readTimeout = 20_000
-            conn.doOutput = true
-            conn.setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=utf-8")
-            conn.setRequestProperty("Accept", "application/json")
-            conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
-            val stream = if (conn.responseCode in 200..299) conn.inputStream else conn.errorStream
-            val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-            runCatching { ModuleManifests.json.parseToJsonElement(text) as? JsonObject }.getOrNull()
-        } catch (_: Throwable) {
-            null
+    private companion object {
+        fun postForm(url: String, fields: Map<String, String>): JsonObject? {
+            var connection: HttpURLConnection? = null
+            return try {
+                val endpoint = URL(url)
+                require(endpoint.protocol == "https")
+                val body = fields.entries.joinToString("&") {
+                    "${URLEncoder.encode(it.key, "UTF-8")}=${URLEncoder.encode(it.value, "UTF-8")}"
+                }
+                val conn = endpoint.openConnection(Proxy.NO_PROXY) as HttpURLConnection
+                connection = conn
+                conn.instanceFollowRedirects = false
+                conn.requestMethod = "POST"
+                conn.connectTimeout = 10_000
+                conn.readTimeout = 20_000
+                conn.doOutput = true
+                conn.setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=utf-8")
+                conn.setRequestProperty("Accept", "application/json")
+                conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+                val stream = if (conn.responseCode in 200..299) conn.inputStream else conn.errorStream
+                val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                ModuleManifests.json.parseToJsonElement(text) as? JsonObject
+            } catch (_: Exception) {
+                null
+            } finally { connection?.disconnect() }
         }
     }
 

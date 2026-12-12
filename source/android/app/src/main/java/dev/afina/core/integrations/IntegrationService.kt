@@ -150,7 +150,8 @@ class IntegrationService(
         }.getOrNull()
     }
 
-    fun tools(principal: AuthenticatedPrincipal, userId: String?, deviceId: String): List<ToolInfoDto> =        runtime.available(principal, userId, deviceId).map { descriptor ->
+    fun tools(principal: AuthenticatedPrincipal, userId: String?, deviceId: String): List<ToolInfoDto> =
+        runtime.available(principal, userId, deviceId, directClient = true).map { descriptor ->
             ToolInfoDto(
                 id = descriptor.id,
                 moduleId = descriptor.moduleId,

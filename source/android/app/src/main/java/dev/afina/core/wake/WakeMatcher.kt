@@ -18,6 +18,22 @@ class WakeMatcher(private val phrasesProvider: () -> List<String>) {
         val consumedTokens: Int = 0,
     )
 
+    /** A prefix can reject background speech, but must never become a truncated command. */
+    internal suspend fun recognize(
+        samples: FloatArray,
+        triggerSamples: Int,
+        threshold: Float,
+        transcribe: suspend (FloatArray) -> String,
+    ): Pair<String, Match> {
+        if (samples.size > triggerSamples) {
+            val prefix = transcribe(samples.copyOf(triggerSamples))
+            val trigger = match(prefix, threshold)
+            if (!trigger.matched) return prefix to trigger
+        }
+        val text = transcribe(samples)
+        return text to match(text, threshold)
+    }
+
     fun match(transcript: String, threshold: Float = 0.75f): Match {
         val tokens = tokenize(transcript)
         if (tokens.isEmpty()) return Match(false)

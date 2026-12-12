@@ -125,6 +125,23 @@ Body: raw 16 kHz mono WAV (up to 15 MB). Query param `sessionId` optional. Heade
 
 Speaker identity overrides the user token for effective user: an authenticated alice device speaking with bob's voice is bob at `VOICE` assurance, not alice. Personal operations return `NEEDS_CONFIRMATION`.
 
+### POST /v1/voice/transcribe  (device or user token)
+
+Body: raw 16 kHz mono WAV (up to 15 MB). Headers: replay headers. Query
+`identify=false|0|no|off` enables dictation mode: only CTC runs, speaker
+identification and TTS are skipped, and the route needs only ASR readiness.
+The default is `identify=true` for compatibility. Response:
+
+```json
+{"transcript":"...","identified":false,"identityStatus":"UNKNOWN","userId":null,
+ "speechMs":2400.0,"asrMs":310.0,"timings":{"vad":12.0,"asr":280.0,"speaker":0.0}}
+```
+
+`X-ASR-Ms` and `X-Identify` are also returned. A transcript is never proof of
+identity; callers must use `identityStatus`/`userId` only from an identifying
+request. Dictation is advertised as `dictation`/`voice_transcribe` in
+`/v1/capabilities` only while the ASR model is loaded.
+
 ### POST /v1/confirm  (user or strong token)
 
 ```json
@@ -137,15 +154,17 @@ Speaker identity overrides the user token for effective user: an authenticated a
 
 ### GET /v1/status  (device token)
 
-Returns version, uptime, device/user/role/auth, speech flags, schema/messages, queue depth, background-stopped flag, basic metrics. No secrets.
+Returns version, uptime, device/user/role/auth, speech flags, schema/messages, queue depth, background-stopped flag, basic metrics. Since 0.6.19 `metrics` also includes `requestP50Ms`/`requestP95Ms`, `asrP50Ms`/`asrP95Ms`, `llmFirstDeltaP50Ms`/`llmFirstDeltaP95Ms`, `firstAudioP50Ms`/`firstAudioP95Ms` and `toolSelectP50Ms`/`toolSelectP95Ms`; empty values mean that stage has no samples yet. No secrets.
 
 ### GET /v1/capabilities  (device or user token)
 
 Portable handshake. Returns `apiVersion`, `serverVersion`, `serverId`, `role`,
-`authLevel`, `userId`, `deviceId`, `input` (`text`, `voice`,
+`authLevel`, `userId`, `deviceId`, `input` (`text`, `voice`, `dictation`,
 `streamingVoice`), `features` (`text_query`, `stream_query`, `voice_upload`,
-`confirmation`, `tools`, `integrations`, `server_overview`, ...), `limits`
-and the tool ids granted to this token. Clients hide unsupported modes.
+`voice_transcribe`, `dictation`, `confirmation`, `tools`, `integrations`,
+`server_overview`, ...), `limits` and the tool ids granted to this token.
+Clients hide unsupported modes. `dictation` means ASR is loaded; speaker and
+TTS are not required.
 
 ### POST /v1/query
 
@@ -170,8 +189,11 @@ Stable control-panel snapshot: `health` (`ok|attention|error`), `stateLabel`,
 `display`, `diagnostics`). Full schema: [SERVER_PANEL.md](SERVER_PANEL.md).
 
 `GET /v1/admin/traces?limit=200` (ADMIN) returns command cards with `origin`
-(`http`, `http_stream`, `http_voice`, `wake`), `status`, `stages[]` and tools.
-Stage names and statuses are documented in [SERVER_PANEL.md](SERVER_PANEL.md).
+(`http`, `http_stream`, `http_voice`, `wake`), `status`, `stages[]`, tools,
+`provider` and bounded `attempts[]`. `model`/`provider` show the profile that
+actually answered, including a fallback; attempts include latency and the error
+code (never prompts or keys). Stage names and statuses are documented in
+[SERVER_PANEL.md](SERVER_PANEL.md).
 
 ### GET /v1/memory?space=personal|family|assistant  (user token)
 

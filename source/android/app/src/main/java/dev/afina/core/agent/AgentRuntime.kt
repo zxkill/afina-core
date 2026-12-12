@@ -1,6 +1,7 @@
 ﻿package dev.afina.core.agent
 
 import dev.afina.core.events.EventBus
+import dev.afina.core.integrations.ToolRuntime
 import dev.afina.core.llm.LlmException
 import dev.afina.core.llm.LlmGateway
 import dev.afina.core.llm.LlmMessage
@@ -66,6 +67,7 @@ data class AgentOutcome(
 class AgentRuntime(
     private val llm: LlmGateway,
     private val tools: ToolRegistry,
+    private val toolRuntime: ToolRuntime,
     private val events: EventBus,
     private val metrics: MetricsRegistry,
     private val maxIterations: Int = 4,
@@ -209,6 +211,7 @@ class AgentRuntime(
 
         while (iterations < iterationLimit) {
             iterations++
+            val iterationStarted = System.nanoTime()
             val available = availableTools(request, snapshot, baseContext)
             val outbound = messages.toMutableList()
             outbound[0] = outbound[0].copy(content = outbound[0].content +
@@ -225,6 +228,7 @@ class AgentRuntime(
                 snapshot = snapshot,
             )
             if (current.toolCalls.isEmpty()) {
+                metrics.observe("agent.iteration_ms", (System.nanoTime() - iterationStarted) / 1e6)
                 return AgentOutcome(
                     text = withSources(
                         current.text.ifBlank { "Модель не сформировала текстовый ответ." },
@@ -234,6 +238,7 @@ class AgentRuntime(
                 )
             }
             if (toolCallsTotal + current.toolCalls.size > toolCallLimit) {
+                metrics.observe("agent.iteration_ms", (System.nanoTime() - iterationStarted) / 1e6)
                 return AgentOutcome(
                     text = limitText("Достигнут лимит вызовов инструментов. Задача остановлена.", sources),
                     executedActions = executed, iterations = iterations, toolCalls = toolCallsTotal,
@@ -277,7 +282,7 @@ class AgentRuntime(
                     toolCallId = call.id, name = call.name,
                 )
             }
-            metrics.observe("agent.iteration_ms", 0.0)
+            metrics.observe("agent.iteration_ms", (System.nanoTime() - iterationStarted) / 1e6)
         }
         return AgentOutcome(
             text = limitText("Не удалось завершить задачу за отведённое число шагов. Уточните запрос или повторите позже.", sources),
@@ -311,9 +316,19 @@ class AgentRuntime(
         baseContext: ToolContext,
     ): List<ToolMetadata> {
         if (!snapshot.supportsTools) return emptyList()
+        val started = System.nanoTime()
+        val userId = request.effectiveUserId ?: request.principal.userId
+        // The old path asked ToolRuntime.visibleTo for every adapter, and every
+        // call rebuilt the full available list. One snapshot per iteration keeps
+        // the cost linear; ToolRuntime.execute still re-checks every permission.
+        val visibleIds = toolRuntime
+            .available(request.principal, userId, request.deviceId)
+            .mapTo(HashSet()) { it.id }
+        metrics.observe("tools.select_ms", (System.nanoTime() - started) / 1e6)
+        metrics.gauge("tools.visible", visibleIds.size)
         return tools.list().filter { meta ->
             val adapter = tools.get(meta.id) as? dev.afina.core.integrations.IntegrationToolAdapter
-            if (adapter != null && !adapter.visibleTo(request)) return@filter false
+            if (adapter != null && adapter.toolId !in visibleIds) return@filter false
             if (snapshot.mode == "economy" && meta.id.startsWith("web")) return@filter false
             if (meta.id.startsWith("web") && baseContext.web == null) return@filter false
             val decision = baseContext.permissions.check(

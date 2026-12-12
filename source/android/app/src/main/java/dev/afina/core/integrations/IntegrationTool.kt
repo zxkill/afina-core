@@ -22,6 +22,9 @@ class IntegrationToolAdapter(
     private val descriptor: ToolDescriptor,
     private val registryId: String = descriptor.tool.name,
 ) : Tool {
+    /** Stable module:tool id; lets the agent reuse one visibility snapshot. */
+    val toolId: String get() = descriptor.id
+
     fun visibleTo(request: dev.afina.core.model.CoreRequest): Boolean =
         runtime.available(request.principal, request.principal.userId, request.deviceId).any { it.id == descriptor.id }
 
@@ -93,4 +96,4 @@ class IntegrationToolAdapter(
 
 /** Builds adapters for every builtin tool; called once at startup. */
 fun ToolRuntime.toolAdapters(): List<IntegrationToolAdapter> =
-    descriptors().map { IntegrationToolAdapter(this, it) }
+    descriptors().filterNot { "client.direct" in it.permissions }.map { IntegrationToolAdapter(this, it) }

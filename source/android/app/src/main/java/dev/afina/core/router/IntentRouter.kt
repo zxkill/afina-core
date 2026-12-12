@@ -90,6 +90,7 @@ class IntentRouter(private val clock: () -> Long = { System.currentTimeMillis() 
         candidates += calcCandidate(text)
         candidates += volumeCandidates(text)
         candidates += deviceCandidates(text, zone)
+        candidates.firstOrNull { it.reason == "timer_duration_required" }?.let { return it }
         candidates += diagnosticsCandidates(text)
         candidates += smalltalkCandidates(text)
         candidates += memoryCandidates(text)
@@ -385,18 +386,29 @@ class IntentRouter(private val clock: () -> Long = { System.currentTimeMillis() 
             }
         }
 
-        val timerText = RussianNumberWords.replace(t)
-        rx("(?<![\\p{L}\\p{N}])таймер\\s+(?:на\\s+)?(?:(\\d{1,4})\\s*)?(секунд[а-я]*|минут[а-я]*|час[а-я]*)(?![\\p{L}\\p{N}])")
-            .find(timerText)?.let { m ->
-            val n = m.groupValues[1].toLongOrNull() ?: 1L
-            val seconds = when {
-                m.groupValues[2].startsWith("сек") -> n
-                m.groupValues[2].startsWith("мин") -> n * 60
-                else -> n * 3600
-            }
-            if (seconds in 1..86_400) {
-                out += RoutedIntent("timer.set", "android-device", 0.94f,
-                    mapOf("seconds" to seconds.toString()), "timer_set")
+        if ("таймер" in t) {
+            val timerText = RussianNumberWords.replace(RussianText.stripPoliteness(t.replace(',', ' ')))
+                .trimEnd('.', '!', '?')
+            val command = rx("^(?:(?:поставь|поставить|запусти|включи|установи|заведи|создай)\\s+)?таймер(?:\\s+на)?(?:\\s+(.*))?$")
+                .matchEntire(timerText)
+            if (command != null) {
+                val duration = rx("(?:(\\d{1,5})\\s*)?(секунд[а-я]*|минут[а-я]*|час[а-я]*)")
+                    .matchEntire(command.groupValues[1])
+                val unit = duration?.groupValues?.get(2)
+                val n = duration?.groupValues?.get(1)?.toLongOrNull()
+                    ?: if (unit in setOf("секунду", "минуту", "час")) 1L else 0L
+                val seconds = when {
+                    unit == null -> 0L
+                    unit.startsWith("сек") -> n
+                    unit.startsWith("мин") -> n * 60
+                    else -> n * 3600
+                }
+                out += if (seconds in 1..86_400) {
+                    RoutedIntent("timer.set", "android-device", 0.94f,
+                        mapOf("seconds" to seconds.toString()), "timer_set")
+                } else {
+                    RoutedIntent("clarify", null, 0.95f, reason = "timer_duration_required")
+                }
             }
         }
 

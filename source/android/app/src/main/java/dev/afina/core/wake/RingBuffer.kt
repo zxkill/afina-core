@@ -25,6 +25,18 @@ class RingBuffer(private val capacity: Int) {
         return out
     }
 
+    /** Keep pre-roll, excluding the silence that made VAD emit this segment. */
+    @Synchronized
+    fun withPreRoll(segment: FloatArray, samplesSinceStart: Int, preRoll: Int): FloatArray {
+        if (preRoll <= 0 || samplesSinceStart !in segment.size until size) return segment
+        val count = minOf(preRoll, size - samplesSinceStart)
+        val start = (write - samplesSinceStart - count + capacity) % capacity
+        val result = FloatArray(count + segment.size)
+        for (i in 0 until count) result[i] = data[(start + i) % capacity]
+        segment.copyInto(result, count)
+        return result
+    }
+
     @Synchronized
     fun clear() {
         write = 0

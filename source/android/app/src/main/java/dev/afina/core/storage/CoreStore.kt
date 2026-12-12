@@ -1065,6 +1065,23 @@ class CoreStore(context: Context) : SQLiteOpenHelper(context, "core.db", null, 8
         return try { if (!c.moveToFirst()) true else c.getInt(0) != 0 } finally { c.close() }
     }
 
+    /**
+     * Denied tool ids in one query. Building the visible tool list used to ask
+     * SQLite once per tool; a single pass keeps selection cost linear when a
+     * module exposes many tools.
+     */
+    fun deniedToolIds(userId: String): Set<String> {
+        val c = readableDatabase.rawQuery(
+            "SELECT tool_id FROM user_tool_permissions WHERE user_id=? AND allowed=0",
+            arrayOf(userId),
+        )
+        return try {
+            val out = linkedSetOf<String>()
+            while (c.moveToNext()) c.getString(0)?.let { out += it }
+            out
+        } finally { c.close() }
+    }
+
     /** Encrypted per-user secrets; never returned by list/detail APIs. */
     fun saveIntegrationSecrets(userId: String, moduleId: String, secretsJson: String) {
         writableDatabase.insertWithOnConflict("user_secrets", null, ContentValues().apply {

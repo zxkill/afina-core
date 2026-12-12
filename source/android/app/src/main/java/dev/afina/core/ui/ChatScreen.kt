@@ -121,9 +121,10 @@ fun ChatScreen(
                         }
                         "trace" -> {
                             val model = ev["model"]?.jsonPrimitive?.content.orEmpty()
+                            val provider = ev["provider"]?.jsonPrimitive?.content.orEmpty()
                             val reasoning = ev["reasoning"]?.jsonPrimitive?.content.orEmpty()
                             if (model.isNotBlank()) withContext(Dispatchers.Main) {
-                                llmLine = "Модель: $model" +
+                                llmLine = "Модель: " + (provider.takeIf { it.isNotBlank() }?.let { "$it / " } ?: "") + model +
                                     if (reasoning.isNotBlank()) " • reasoning: $reasoning" else ""
                             }
                         }
@@ -204,17 +205,18 @@ fun ChatScreen(
             status = "Распознаю речь…"
             scope.launch {
                 try {
-                    val result = api.voice(wav, sessionId.value)
-                    val transcript = result.transcript
-                    if (!transcript.isNullOrBlank()) messages += ChatMessage(true, transcript)
-                    messages += ChatMessage(false, result.text ?: "Не удалось распознать ответ.")
-                    sessionId.value = result.sessionId ?: sessionId.value
-                    result.sessionId?.let { runtime.tokens.put("session_id", it) }
-                    result.audioWavBase64?.let { audioQueue.offer(Base64.getDecoder().decode(it)) }
-                    status = "Готов к общению"
+                    val result = api.transcribe(wav, identify = false)
+                    val transcript = result["transcript"]?.jsonPrimitive?.content.orEmpty()
+                    if (transcript.isBlank()) {
+                        status = "Не расслышала"
+                        message("Не удалось распознать речь. Попробуйте ещё раз.")
+                    } else {
+                        status = "Готовлю ответ…"
+                        send(transcript)
+                    }
                 } catch (e: Throwable) {
                     status = "Ошибка голоса"
-                    message(e.message ?: "Не удалось отправить голос")
+                    message(e.message ?: "Не удалось распознать речь")
                 }
             }
         } else {

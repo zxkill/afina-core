@@ -31,10 +31,11 @@ android {
 
     defaultConfig {
         applicationId = "dev.afina.core"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         minSdk = 28
         targetSdk = 35
-        versionCode = 74
-        versionName = "0.6.18"
+        versionCode = 75
+        versionName = "0.6.19"
         buildConfigField("String", "RELEASE_REPOSITORY", "\"$releaseRepository\"")
         ndk {
             abiFilters += listOf("arm64-v8a")
@@ -60,6 +61,7 @@ android {
         }
     }
 
+    testBuildType = "e2e"
     buildTypes {
         release {
             isMinifyEnabled = false

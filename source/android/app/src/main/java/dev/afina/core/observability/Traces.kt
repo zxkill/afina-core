@@ -21,6 +21,10 @@ data class RequestTrace(
     val origin: String = "",
     val route: String = "",
     val model: String = "",
+    /** Provider that actually answered; empty when no LLM call was made. */
+    val provider: String = "",
+    /** Bounded, human-readable provider attempts (no prompts or keys). */
+    val attempts: List<String> = emptyList(),
     val reasoning: String = "",
     val conversationId: String? = null,
     val toolsAllowed: List<String> = emptyList(),
@@ -50,6 +54,8 @@ class RequestTraceStore(private val capacity: Int = 200) {
         val startedNs: Long,
         var route: String = "",
         var model: String = "",
+        var provider: String = "",
+        val attempts: MutableList<String> = mutableListOf(),
         var reasoning: String = "",
         var toolsAllowed: List<String> = emptyList(),
         val toolsCalled: MutableList<String> = mutableListOf(),
@@ -123,6 +129,8 @@ class RequestTraceStore(private val capacity: Int = 200) {
         requestId: String,
         route: String = "",
         model: String = "",
+        provider: String = "",
+        attempts: List<String> = emptyList(),
         reasoning: String = "",
         toolsCalled: List<String> = emptyList(),
         refusals: List<String> = emptyList(),
@@ -135,6 +143,8 @@ class RequestTraceStore(private val capacity: Int = 200) {
         val done = synchronized(m) {
             if (route.isNotBlank()) m.route = route.take(120)
             if (model.isNotBlank()) m.model = model.take(160)
+            if (provider.isNotBlank()) m.provider = provider.take(80)
+            for (a in attempts.take(8)) if (a !in m.attempts) m.attempts += a.take(160)
             if (reasoning.isNotBlank()) m.reasoning = reasoning.take(40)
             for (t in toolsCalled) if (t !in m.toolsCalled) m.toolsCalled += t.take(80)
             for (r in refusals) if (r !in m.refusals) m.refusals += r.take(120)
@@ -195,6 +205,8 @@ class RequestTraceStore(private val capacity: Int = 200) {
             origin = m.origin,
             route = m.route,
             model = m.model,
+            provider = m.provider,
+            attempts = m.attempts.toList(),
             reasoning = m.reasoning,
             conversationId = m.conversationId,
             toolsAllowed = m.toolsAllowed,

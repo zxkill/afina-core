@@ -1,5 +1,9 @@
 # Протокол клиентов Afina Core
 
+> **Android-клиент на паузе.** Контракт поддерживается для будущих клиентов, но
+> текущий `afina-clients` не является критерием приёмки и не обновляется. См.
+> `afina-clients/docs/PAUSED.md`.
+
 Версия контракта: `apiVersion = "1"` (CORE-000.3.2). HTTP-описание —
 [`openapi.yaml`](openapi.yaml), состояния панели — [`SERVER_PANEL.md`](SERVER_PANEL.md).
 
@@ -58,15 +62,17 @@ self-signed, SAN `afina.local`, `localhost`, `127.0.0.1` и текущий Wi-Fi
   "authLevel": "USER",
   "userId": "admin",
   "deviceId": "dev_...",
-  "input": {"text": true, "voice": true, "streamingVoice": false},
-  "features": ["text_query", "voice_upload", "confirmation", "tools"],
+  "input": {"text": true, "voice": true, "dictation": true, "streamingVoice": false},
+  "features": ["text_query", "voice_upload", "voice_transcribe", "dictation", "confirmation", "tools"],
   "limits": {"maxTextChars": 4000, "maxAudioBytes": 15728640, "maxRequestMs": 45000},
   "tools": ["time.now", "weather.now"]
 }
 ```
 
 Клиент не должен показывать голосовой режим, если `input.voice=false`, или
-кнопку подтверждения, если `features` не содержит `confirmation`. Сервер
+кнопку подтверждения, если `features` не содержит `confirmation`. Для чистой
+диктовки используйте `POST /v1/voice/transcribe?identify=false`: нужен только
+`input.dictation`, а `identityStatus`/`userId` намеренно пустые. Сервер
 проверяет права заново на каждом запросе; handshake — подсказка, не замена
 проверке.
 

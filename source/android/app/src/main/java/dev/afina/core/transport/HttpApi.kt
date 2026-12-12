@@ -244,19 +244,15 @@ fun Application.apiModule(runtime: AssistantRuntime) {
                     )
                 } catch (e: Throwable) {
                     runtime.updateServerState(stage = ServerStage.ERROR, error = e.message?.take(120) ?: "error")
-                    runtime.traces.finish(
+                    runtime.finishTrace(
                         headerRequestId, status = "error", error = e.message?.take(160),
-                        model = runtime.llm.activeProvider()?.model.orEmpty(),
-                        reasoning = runtime.llm.reasoningFor(headerRequestId),
                     )
                     throw e
                 }
                 val usage = runtime.llm.usageFor(headerRequestId)
-                runtime.traces.finish(
+                runtime.finishTrace(
                     headerRequestId,
                     route = result.route.orEmpty(),
-                    model = runtime.llm.activeProvider()?.model.orEmpty(),
-                    reasoning = runtime.llm.reasoningFor(headerRequestId),
                     toolsCalled = result.executedActions.mapNotNull { it.type },
                     refusals = listOfNotNull(result.error?.code),
                     tokensIn = usage.first, tokensOut = usage.second,
@@ -474,11 +470,9 @@ fun Application.apiModule(runtime: AssistantRuntime) {
                         }
                         val usage = runtime.llm.usageFor(headerRequestId)
                         val reasoning = runtime.llm.reasoningFor(headerRequestId)
-                        runtime.traces.finish(
+                        runtime.finishTrace(
                             headerRequestId,
                             route = result.route.orEmpty(),
-                            model = runtime.llm.activeProvider()?.model.orEmpty(),
-                            reasoning = reasoning,
                             tokensIn = usage.first, tokensOut = usage.second,
                             status = result.status.name.lowercase(),
                             error = result.error?.code,
@@ -496,7 +490,9 @@ fun Application.apiModule(runtime: AssistantRuntime) {
                         emitState(if (result.status == CoreStatus.ERROR) "ERROR" else "COMPLETED", if (result.status == CoreStatus.ERROR) "Ошибка" else "Готово")
                         emit("trace", mapOf(
                             "route" to result.route,
-                            "model" to runtime.llm.activeProvider()?.model,
+                            "model" to (runtime.llm.modelFor(headerRequestId)
+                                .ifBlank { runtime.llm.activeProvider()?.model.orEmpty() }),
+                            "provider" to runtime.llm.providerForTrace(headerRequestId),
                             "reasoning" to reasoning,
                             "conversationId" to sessionId,
                             "toolsAllowed" to buildJsonArray {
@@ -517,10 +513,8 @@ fun Application.apiModule(runtime: AssistantRuntime) {
                             },
                         ))
                     } catch (e: CancellationException) {
-                        runtime.traces.finish(
+                        runtime.finishTrace(
                             headerRequestId, status = "cancelled", error = "cancelled",
-                            model = runtime.llm.activeProvider()?.model.orEmpty(),
-                            reasoning = runtime.llm.reasoningFor(headerRequestId),
                         )
                         try { tts?.cancel() } catch (_: Throwable) {}
                         runtime.updateServerState(stage = ServerStage.CANCELLED)
@@ -528,10 +522,8 @@ fun Application.apiModule(runtime: AssistantRuntime) {
                         throw e
                     } catch (e: Throwable) {
                         runtime.traces.refusal(headerRequestId, e.javaClass.simpleName)
-                        runtime.traces.finish(
+                        runtime.finishTrace(
                             headerRequestId, status = "error", error = e.message?.take(160),
-                            model = runtime.llm.activeProvider()?.model.orEmpty(),
-                            reasoning = runtime.llm.reasoningFor(headerRequestId),
                         )
                         try { tts?.cancel() } catch (_: Throwable) {}
                         runtime.updateServerState(stage = ServerStage.ERROR, error = e.message?.take(120) ?: "error")
@@ -564,7 +556,11 @@ fun Application.apiModule(runtime: AssistantRuntime) {
                 }
                 call.requireReplay(runtime, p)
                 runtime.cancelActiveSpeech(p.userId ?: p.deviceId)
-                if (!runtime.speech.isReady()) {
+                val identify = when (call.request.queryParameters["identify"]?.trim()?.lowercase()) {
+                    "false", "0", "no", "off" -> false
+                    else -> true
+                }
+                if (!(if (identify) runtime.speech.isReady() else runtime.speech.isAsrReady())) {
                     throw ApiException(HttpStatusCode.ServiceUnavailable, "speech_unavailable", "speech models are not loaded")
                 }
                 val bytes = call.receiveBytesLimited(15 * 1024 * 1024)
@@ -572,17 +568,21 @@ fun Application.apiModule(runtime: AssistantRuntime) {
                 val requestId = call.request.headers["X-Request-Id"]!!
                 val started = System.nanoTime()
                 val vr = try {
-                    runtime.speech.transcribeWav(bytes)
+                    runtime.speech.transcribeWav(bytes, identify = identify)
                 } catch (e: Throwable) {
                     runtime.log.error("voice_asr_failed", e, requestId = requestId)
                     throw ApiException(HttpStatusCode.UnprocessableEntity, "asr_failed", e.message ?: "speech recognition failed")
                 }
                 val asrMs = (System.nanoTime() - started) / 1e6
+                runtime.metrics.observe(if (identify) "voice.transcribe_identify_ms" else "voice.dictation_ms", asrMs)
+                runtime.metrics.inc(if (identify) "voice.transcribe_identify" else "voice.dictation")
                 call.response.headers.append("X-ASR-Ms", String.format(java.util.Locale.US, "%.1f", asrMs))
+                call.response.headers.append("X-Identify", if (identify) "1" else "0")
                 call.respond(toJson(mapOf(
                     "transcript" to vr.transcript,
-                    "identityStatus" to vr.identity.status.name,
-                    "userId" to vr.identity.userId,
+                    "identified" to identify,
+                    "identityStatus" to if (identify) vr.identity.status.name else IdentityStatus.UNKNOWN.name,
+                    "userId" to if (identify) vr.identity.userId else null,
                     "speechMs" to vr.speechMs,
                     "asrMs" to asrMs,
                     "timings" to vr.timings,
@@ -648,18 +648,14 @@ fun Application.apiModule(runtime: AssistantRuntime) {
                     )
                 } catch (e: Throwable) {
                     runtime.updateServerState(stage = ServerStage.ERROR, error = e.message?.take(120) ?: "error")
-                    runtime.traces.finish(
+                    runtime.finishTrace(
                         requestId, status = "error", error = e.message?.take(160),
-                        model = runtime.llm.activeProvider()?.model.orEmpty(),
-                        reasoning = runtime.llm.reasoningFor(requestId),
                     )
                     throw e
                 }
                 val usage = runtime.llm.usageFor(requestId)
-                runtime.traces.finish(
+                runtime.finishTrace(
                     requestId, route = result.route.orEmpty(),
-                    model = runtime.llm.activeProvider()?.model.orEmpty(),
-                    reasoning = runtime.llm.reasoningFor(requestId),
                     tokensIn = usage.first, tokensOut = usage.second,
                     status = result.status.name.lowercase(), error = result.error?.code,
                 )
@@ -696,6 +692,15 @@ fun Application.apiModule(runtime: AssistantRuntime) {
                 val speech = runtime.speech.status()
                 val diag = runtime.diagnostics()
                 val metrics = runtime.metrics.snapshot()
+                val timings = metrics["timings"] as? Map<*, *> ?: emptyMap<Any, Any>()
+                fun p50(name: String): String {
+                    val t = timings[name] as? Map<*, *> ?: return ""
+                    return (t["p50"] as? Number)?.let { String.format(java.util.Locale.US, "%.1f", it.toDouble()) } ?: ""
+                }
+                fun p95(name: String): String {
+                    val t = timings[name] as? Map<*, *> ?: return ""
+                    return (t["p95"] as? Number)?.let { String.format(java.util.Locale.US, "%.1f", it.toDouble()) } ?: ""
+                }
                 call.respond(StatusResponse(
                     version = runtime.version,
                     apiVersion = runtime.apiVersion,
@@ -722,6 +727,16 @@ fun Application.apiModule(runtime: AssistantRuntime) {
                     metrics = mapOf(
                         "requests" to (metrics["counters"] as? Map<*, *>)?.get("requests.total").toString(),
                         "lastRequestMs" to (metrics["gauges"] as? Map<*, *>)?.get("last.request_ms").toString(),
+                        "requestP50Ms" to p50("request.total_ms"),
+                        "requestP95Ms" to p95("request.total_ms"),
+                        "asrP50Ms" to p50("speech.asr_ms"),
+                        "asrP95Ms" to p95("speech.asr_ms"),
+                        "llmFirstDeltaP50Ms" to p50("llm.first_delta_ms"),
+                        "llmFirstDeltaP95Ms" to p95("llm.first_delta_ms"),
+                        "firstAudioP50Ms" to p50("wake.first_audio_ms"),
+                        "firstAudioP95Ms" to p95("wake.first_audio_ms"),
+                        "toolSelectP50Ms" to p50("tools.select_ms"),
+                        "toolSelectP95Ms" to p95("tools.select_ms"),
                     ),
                 ))
             }
@@ -740,6 +755,10 @@ fun Application.apiModule(runtime: AssistantRuntime) {
                     add("text_query")
                     add("stream_query")
                     add("voice_upload")
+                    if (speech.asrLoaded) {
+                        add("dictation")
+                        add("voice_transcribe")
+                    }
                     add("confirmation")
                     add("tools")
                     add("integrations")
@@ -766,6 +785,7 @@ fun Application.apiModule(runtime: AssistantRuntime) {
                     input = mapOf(
                         "text" to true,
                         "voice" to speech.asrLoaded,
+                        "dictation" to speech.asrLoaded,
                         "streamingVoice" to speech.streamingAsrLoaded,
                     ),
                     features = features,
@@ -1020,6 +1040,18 @@ fun Application.apiModule(runtime: AssistantRuntime) {
                 call.respond(toJson(mapOf("removed" to true, "packageRemoved" to removedPackage)))
             }
 
+            post("/integrations/{id}/disconnect") {
+                val p = call.requirePrincipal(runtime) ?: return@post
+                val userId = p.userId ?: throw ApiException(HttpStatusCode.Forbidden, "user_required", "user token required")
+                call.requireReplay(runtime, p)
+                val id = call.parameters["id"].orEmpty()
+                if (!runtime.toolRuntime.isInstalledFor(userId, id) || runtime.toolRuntime.module(id)?.manifest?.auth == null) {
+                    throw ApiException(HttpStatusCode.NotFound, "module_not_found", "OAuth module not installed")
+                }
+                runtime.oauth.disconnect(userId, id)
+                call.respond(toJson(mapOf("disconnected" to true)))
+            }
+
             get("/integrations/{id}/oauth/start") {
                 val p = call.requirePrincipal(runtime) ?: return@get
                 val userId = p.userId
@@ -1084,6 +1116,7 @@ fun Application.apiModule(runtime: AssistantRuntime) {
                     requestId = requestId,
                     sessionId = null,
                     confirmed = body.confirmed,
+                    directClient = true,
                 )
                 call.respond(ToolExecuteResponse(
                     ok = result.ok,

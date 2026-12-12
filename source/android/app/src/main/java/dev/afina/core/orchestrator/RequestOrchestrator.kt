@@ -152,6 +152,8 @@ class RequestOrchestrator(
         val outcome = try {
             when {
                 routed.intent == "clarify" -> when {
+                    routed.reason == "timer_duration_required" ->
+                        SkillOutcome("На сколько поставить таймер? Повторите команду с одной длительностью.")
                     request.content.isBlank() -> SkillOutcome("Напишите сообщение — я рядом.")
                     mode == "offline" -> SkillOutcome(ConversationPolicy.offlineText())
                     else -> llmTurn(
@@ -222,6 +224,7 @@ class RequestOrchestrator(
             return confirmation(req, effective, routed, prompt, trace, outcome.agentState)
         }
         val route = when {
+            routed.reason == "timer_duration_required" -> routed.reason
             routed.intent == "clarify" -> if (mode == "offline") "offline" else "llm_fallback"
             routed.intent == "llm.dialog" -> if (mode == "offline") "offline" else "llm_default"
             ConversationPolicy.useCloud(routed, mode) -> "llm_smalltalk"

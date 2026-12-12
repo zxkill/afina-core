@@ -109,6 +109,16 @@ class LocalApi(private val runtime: AssistantRuntime) {
         postBytes("/v1/voice$q", wav, token, replay = true, contentType = "audio/wav")
     }
 
+    /** Dictation-only transcription; speaker models and TTS are not required. */
+    suspend fun transcribe(wav: ByteArray, identify: Boolean = false): JsonObject = withContext(Dispatchers.IO) {
+        val token = runtime.userToken() ?: runtime.localDeviceToken()
+            ?: throw ApiCallException(0, "device_missing", "Локальное устройство не зарегистрировано")
+        postBytes(
+            "/v1/voice/transcribe?identify=$identify",
+            wav, token, replay = true, contentType = "audio/wav",
+        )
+    }
+
     suspend fun confirm(id: String, approve: Boolean): CoreResult = withContext(Dispatchers.IO) {
         val token = runtime.userToken() ?: throw ApiCallException(0, "login_required", "Сначала войдите по PIN")
         postJson("/v1/confirm", ConfirmRequest(id, approve), token, replay = true)

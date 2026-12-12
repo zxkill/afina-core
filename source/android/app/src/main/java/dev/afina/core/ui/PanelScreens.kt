@@ -179,6 +179,8 @@ private fun stageLabel(name: String): String = when (name) {
     "route" -> "Маршрут"
     "transcribed" -> "Распознавание"
     "generating" -> "Ответ модели"
+    "answer" -> "Ответ получен"
+    "first_audio" -> "Первый звук"
     "tool" -> "Инструмент"
     "tool_done" -> "Инструмент готов"
     "confirmation" -> "Подтверждение"
@@ -668,6 +670,8 @@ fun JournalScreen(
             traceTitle(trace).contains(needle, ignoreCase = true) ||
             trace.route.contains(needle, ignoreCase = true) ||
             trace.model.contains(needle, ignoreCase = true) ||
+            trace.provider.contains(needle, ignoreCase = true) ||
+            trace.attempts.any { it.contains(needle, ignoreCase = true) } ||
             trace.status.contains(needle, ignoreCase = true) ||
             trace.stages.any { it.name.contains(needle, ignoreCase = true) } ||
             (trace.error?.contains(needle, ignoreCase = true) == true)
@@ -682,7 +686,8 @@ fun JournalScreen(
             filtered.take(50).forEach { trace ->
                 appendLine()
                 appendLine("[${formatPanelTime(trace.createdAt)}] ${statusLabel(trace.status)} · ${traceTitle(trace)}")
-                appendLine("origin=${trace.origin} route=${trace.route} model=${trace.model} totalMs=${trace.totalMs}")
+                appendLine("origin=${trace.origin} route=${trace.route} provider=${trace.provider} model=${trace.model} totalMs=${trace.totalMs}")
+                trace.attempts.takeIf { it.isNotEmpty() }?.let { appendLine("attempts=${it.joinToString("; ")}") }
                 appendLine("stages=${trace.stages.joinToString(", ") { "${it.name}+${it.ms}ms" }}")
                 appendLine("tools=${trace.toolsCalled.joinToString(",")} refusals=${trace.refusals.joinToString(",")}")
                 trace.error?.takeIf { it.isNotBlank() }?.let { appendLine("error=$it") }
@@ -944,6 +949,7 @@ private fun CommandCard(
                         }
                     },
                     trace.route.takeIf { it.isNotBlank() }?.let { "маршрут $it" },
+                    trace.provider.takeIf { it.isNotBlank() },
                     trace.model.takeIf { it.isNotBlank() },
                     deviceName ?: trace.deviceId?.let { anonymizedId(it) },
                 ).joinToString(" · "),
@@ -953,6 +959,15 @@ private fun CommandCard(
             if (trace.reasoning.isNotBlank()) {
                 Text("Reasoning: ${trace.reasoning}", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+
+        if (trace.attempts.isNotEmpty()) {
+            PanelCard("Провайдеры") {
+                trace.attempts.forEach { attempt ->
+                    Text("• $attempt", style = MaterialTheme.typography.bodySmall,
+                        fontFamily = FontFamily.Monospace)
+                }
             }
         }
 
@@ -1054,7 +1069,9 @@ private fun anonymizedTrace(trace: RequestTrace): String = buildString {
     appendLine("time: ${formatPanelTime(trace.createdAt)}")
     appendLine("origin: ${trace.origin}")
     appendLine("route: ${trace.route}")
+    appendLine("provider: ${trace.provider}")
     appendLine("model: ${trace.model}")
+    appendLine("attempts: ${trace.attempts.joinToString("; ")}")
     appendLine("reasoning: ${trace.reasoning}")
     appendLine("status: ${trace.status}")
     appendLine("totalMs: ${trace.totalMs}")

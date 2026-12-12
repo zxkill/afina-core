@@ -2,6 +2,7 @@ package dev.afina.core.ui
 
 import dev.afina.core.i18n.AppLanguage
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import java.text.SimpleDateFormat
@@ -66,9 +67,17 @@ fun llmSummary(status: JsonObject?): String {
         ?: "Интеллектуальный"
     val model = status["model"]?.let { runCatching { it.jsonPrimitive.content }.getOrNull() }.orEmpty()
     val state = status["state"]?.let { runCatching { it.jsonPrimitive.content }.getOrNull() }.orEmpty()
+    val fallbackActive = status["fallbackActive"]?.let {
+        runCatching { it.jsonPrimitive.booleanOrNull }.getOrNull()
+    } == true
     val stateText = when (state) {
         "available" -> AppLanguage.t("модель доступна", "model available")
         "unavailable" -> AppLanguage.t("модель недоступна", "model unavailable")
+        "cooling" -> if (fallbackActive) {
+            AppLanguage.t("пауза, отвечает резерв", "paused, fallback answers")
+        } else {
+            AppLanguage.t("пауза после отказа", "paused after a failure")
+        }
         "not_configured" -> AppLanguage.t("модель не настроена", "model not configured")
         "quota_exceeded" -> AppLanguage.t("лимит исчерпан", "limit exhausted")
         "offline" -> AppLanguage.t("офлайн", "offline")

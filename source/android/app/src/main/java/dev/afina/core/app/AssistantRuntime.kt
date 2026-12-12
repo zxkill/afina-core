@@ -64,7 +64,7 @@ class AssistantRuntime(val context: Context) {
     val permissions = PermissionManager()
     val router = IntentRouter()
     val conversation = dev.afina.core.chat.ConversationService(store)
-    val llm = LlmGateway(store, metrics)
+    val llm = LlmGateway(store, metrics, log)
     val speech = SpeechService(context, store, metrics)
     private val speechModels = dev.afina.core.setup.SpeechModels(context)
     val speechPreparation = speechModels.state
@@ -275,7 +275,7 @@ class AssistantRuntime(val context: Context) {
     val scheduler = TaskScheduler(store, events, metrics,
         diagnostics = { diagnostics() })
 
-    val agentRuntime = AgentRuntime(llm, tools, events, metrics,
+    val agentRuntime = AgentRuntime(llm, tools, toolRuntime, events, metrics,
         maxIterations = llm.currentConfig().maxAgentIterations,
         maxToolCalls = llm.currentConfig().maxAgentToolCalls,
         maxParallelTools = llm.currentConfig().maxParallelTools,
@@ -555,6 +555,38 @@ class AssistantRuntime(val context: Context) {
             )
             decision.allowed || decision.requiresConfirmation
         }.map { it.id }.sorted()
+    }
+
+    /**
+     * Ends a trace with the provider that actually answered. The configured
+     * default can differ from the fallback after a refusal, so the trace must
+     * not infer it from the active profile.
+     */
+    fun finishTrace(
+        requestId: String,
+        route: String = "",
+        status: String = "ok",
+        error: String? = null,
+        tokensIn: Int = 0,
+        tokensOut: Int = 0,
+        toolsCalled: List<String> = emptyList(),
+        refusals: List<String> = emptyList(),
+    ) {
+        val usage = llm.usageFor(requestId)
+        traces.finish(
+            requestId,
+            route = route,
+            model = llm.modelFor(requestId).ifBlank { llm.activeProvider()?.model.orEmpty() },
+            provider = llm.providerForTrace(requestId),
+            attempts = llm.attemptsFor(requestId).map { it.traceLabel() },
+            reasoning = llm.reasoningFor(requestId),
+            tokensIn = tokensIn.takeIf { it > 0 } ?: usage.first,
+            tokensOut = tokensOut.takeIf { it > 0 } ?: usage.second,
+            toolsCalled = toolsCalled,
+            refusals = refusals,
+            status = status,
+            error = error,
+        )
     }
 
     fun diagnostics(): Map<String, Any?> {

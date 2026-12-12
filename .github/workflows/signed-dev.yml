@@ -1,0 +1,56 @@
+name: Signed development APK
+
+# Builds an APK signed with the same official key as GitHub Releases, without
+# creating a tag or publishing a release. Use it to update a device that already
+# runs a release build and must keep its data.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  signed-apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - name: Check Android SDK
+        run: test -r "$ANDROID_HOME/platforms/android-35/android.jar"
+      - name: Build signed release
+        working-directory: source/android
+        env:
+          AFINA_KEYSTORE_B64: ${{ secrets.AFINA_KEYSTORE_B64 }}
+          AFINA_KEYSTORE_PASSWORD: ${{ secrets.AFINA_KEYSTORE_PASSWORD }}
+        run: |
+          test -n "$AFINA_KEYSTORE_B64" && test -n "$AFINA_KEYSTORE_PASSWORD" || {
+            echo "::error::Set AFINA_KEYSTORE_B64 and AFINA_KEYSTORE_PASSWORD before building."
+            exit 1
+          }
+          umask 077
+          export AFINA_KEYSTORE_FILE
+          AFINA_KEYSTORE_FILE="$(mktemp)"
+          trap 'rm -f -- "$AFINA_KEYSTORE_FILE"' EXIT
+          printf '%s' "$AFINA_KEYSTORE_B64" | base64 --decode > "$AFINA_KEYSTORE_FILE"
+          unset AFINA_KEYSTORE_B64
+          ./gradlew --no-daemon :app:assembleRelease \
+            "-PafinaReleaseRepository=$GITHUB_REPOSITORY" \
+            -x lintVitalAnalyzeRelease -x lintVitalReportRelease -x lintVitalRelease
+      - name: Verify APK signature
+        working-directory: source/android
+        run: |
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify \
+            --print-certs app/build/outputs/apk/release/app-release.apk
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: afina-core-signed-dev
+          path: source/android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 14

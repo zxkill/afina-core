@@ -108,16 +108,20 @@ class SpeechService(
 
     fun isReady(): Boolean = asr.isLoaded() && speaker.isLoaded() && ttsGateway.isLoaded()
 
+    /** Dictation needs only CTC; speaker models and TTS are not required. */
+    fun isAsrReady(): Boolean = asr.isLoaded()
+
     /** CTC on an already VAD-trimmed segment (wake path, no second VAD pass). */
     suspend fun transcribeSamples(samples: FloatArray): AsrResult = withContext(Dispatchers.Default) {
         asrLock.withLock { asr.transcribe(samples, 16000) }
     }
 
-    suspend fun transcribeWav(bytes: ByteArray, identify: Boolean = true): VoiceResult = withContext(Dispatchers.Default) {        val wav = WavReader.read(bytes)
+    suspend fun transcribeWav(bytes: ByteArray, identify: Boolean = true): VoiceResult = withContext(Dispatchers.Default) {
+        val wav = WavReader.read(bytes)
         val pcm = Resampler.to16k(wav.samples, wav.sampleRate)
         if (pcm.size < 1600) error("audio too short")
         val tVad = System.nanoTime()
-        val speech = try { vad.longestSpeech(pcm) } catch (_: Throwable) { null } ?: pcm
+        val speech = try { vad.speech(pcm) } catch (_: Throwable) { null } ?: pcm
         val vadMs = (System.nanoTime() - tVad) / 1e6
         val tAsr = System.nanoTime()
         val asrResult = asrLock.withLock { asr.transcribe(speech, 16000) }
@@ -140,7 +144,7 @@ class SpeechService(
     suspend fun enroll(userId: String, bytes: ByteArray): Map<String, Int> = withContext(Dispatchers.Default) {
         val wav = WavReader.read(bytes)
         val pcm0 = Resampler.to16k(wav.samples, wav.sampleRate)
-        val pcm = try { vad.longestSpeech(pcm0) } catch (_: Throwable) { null } ?: pcm0
+        val pcm = try { vad.speech(pcm0, longestOnly = true) } catch (_: Throwable) { null } ?: pcm0
         if (pcm.size < 16000) error("enrollment audio must contain at least 1 s of speech")
         var energy = 0.0
         for (x in pcm) energy += x * x

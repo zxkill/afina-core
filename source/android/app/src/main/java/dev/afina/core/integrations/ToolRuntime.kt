@@ -149,10 +149,19 @@ class ToolRuntime(
         modules.values.asSequence().flatMap { it.tools.asSequence() }.firstOrNull { it.id == toolId }
 
     /** Tools the current user/device may call; used to build the LLM tool list. */
-    fun available(principal: AuthenticatedPrincipal, userId: String?, deviceId: String): List<ToolDescriptor> {
+    fun available(
+        principal: AuthenticatedPrincipal, userId: String?, deviceId: String, directClient: Boolean = false,
+    ): List<ToolDescriptor> {
+        // One denied-tool query and one module-enabled check per module keep the
+        // selection linear in the number of tools. Execution repeats the full
+        // permission check, so a cached list never authorizes an actual call.
+        val denied = userId?.let { store.deniedToolIds(it) }.orEmpty()
+        val enabled = HashMap<String, Boolean>()
         return descriptors().filter { d ->
-            if (!isModuleEnabled(userId, d.moduleId)) return@filter false
-            if (!isToolAllowed(userId, d.id)) return@filter false
+            if (!directClient && "client.direct" in d.permissions) return@filter false
+            val moduleEnabled = enabled.getOrPut(d.moduleId) { isModuleEnabled(userId, d.moduleId) }
+            if (!moduleEnabled) return@filter false
+            if (d.id in denied) return@filter false
             if (d.permissions.any { it.startsWith("memory.") } && userId == null) return@filter false
             if (d.permissions.any { it.startsWith("email.") || it.startsWith("calendar.") } && userId == null) return@filter false
             if (d.permissions.any { it.startsWith("device.") } && deviceId.isBlank()) return@filter false
@@ -202,6 +211,7 @@ class ToolRuntime(
         intent: String? = null,
         confirmed: Boolean = false,
         cloudTarget: Boolean = false,
+        directClient: Boolean = false,
         clientTool: (suspend (deviceId: String, tool: String, args: JsonObject, timeoutMs: Long) -> JsonObject?)? = null,
     ): ToolCallResult {
         val started = clock()
@@ -210,6 +220,10 @@ class ToolRuntime(
         val module = modules[descriptor.moduleId]
             ?: return ToolCallResult.failure("tool_not_registered", "Модуль не зарегистрирован.")
         val userId = principal.userId
+        if ("client.direct" in descriptor.permissions && (!directClient || request != null || cloudTarget)) {
+            return audit(descriptor, principal, userId, requestId, started,
+                ToolCallResult.failure("permission_denied", "Требуется прямой вызов из клиента."), args)
+        }
         if (!isModuleEnabled(userId, descriptor.moduleId)) {
             return audit(descriptor, principal, userId, requestId, started,
                 ToolCallResult.failure("permission_denied", "Модуль «${descriptor.manifest.name}» отключён."), args)
@@ -265,7 +279,8 @@ class ToolRuntime(
         } catch (e: CancellationException) {
             throw e
         } catch (_: Throwable) {
-            null
+            return audit(descriptor, principal, userId, requestId, started,
+                ToolCallResult.failure("authorization_failed", "Не удалось проверить доступ к инструменту."), args)
         }
         if (authorized != null && !authorized.allowed) {
             if (authorized.requiresConfirmation && !confirmed) {

@@ -12,6 +12,10 @@ mail — are installed from a catalog separately from the core.
 
 [Русский](README.md) · **English**
 
+> **Current focus.** The server, its built-in dashboard and modules are developed
+> as one app. The Android client `afina-clients` is paused and is not a
+> compatibility target; see `afina-clients/docs/PAUSED.md`.
+
 [![Latest release](https://img.shields.io/github/v/release/zxkill/afina-core?style=flat-square&label=release&color=7c5cff)](https://github.com/zxkill/afina-core/releases/latest)
 [![Build](https://github.com/zxkill/afina-core/actions/workflows/android.yml/badge.svg?branch=main)](https://github.com/zxkill/afina-core/actions/workflows/android.yml)
 [![Android 9+](https://img.shields.io/badge/Android-9%2B-3ddc84?style=flat-square&logo=android&logoColor=white)](https://github.com/zxkill/afina-core#installation)

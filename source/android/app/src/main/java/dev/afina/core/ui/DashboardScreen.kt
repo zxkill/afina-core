@@ -85,6 +85,17 @@ private data class DashSnapshot(
     val llmModel: String = "",
     val llmProvider: String = "",
     val llmState: String = "unknown",
+    val llmFallbackActive: Boolean = false,
+    val requestP50: Double = 0.0,
+    val requestP95: Double = 0.0,
+    val asrP50: Double = 0.0,
+    val asrP95: Double = 0.0,
+    val firstDeltaP50: Double = 0.0,
+    val firstDeltaP95: Double = 0.0,
+    val firstAudioP50: Double = 0.0,
+    val firstAudioP95: Double = 0.0,
+    val toolSelectP50: Double = 0.0,
+    val toolSelectP95: Double = 0.0,
     val devices: Int = 0,
     val queueDepth: Int = 0,
     val cpuset: String = "",
@@ -382,9 +393,18 @@ private fun ActivityPage(
             MetricCard("ОЧЕРЕДЬ", "${dash.queueDepth}", "задач", Amber, Modifier.weight(1f))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            MetricCard("МОДЕЛЬ", llmLabel(dash.llmState), dash.llmModel.ifBlank { "не настроена" }, llmColor(dash.llmState), Modifier.weight(1f))
+            MetricCard("МОДЕЛЬ", llmLabel(dash.llmState, dash.llmFallbackActive), listOf(dash.llmProvider, dash.llmModel).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "не настроена" }, llmColor(dash.llmState, dash.llmFallbackActive), Modifier.weight(1f))
             MetricCard("ГОЛОС", if (dash.ttsLoaded) "ГОТОВ" else "ЗАГРУЗКА", dash.ttsVoice.ifBlank { "—" }, if (dash.ttsLoaded) Mint else Amber, Modifier.weight(1f))
         }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MetricCard("ОТВЕТ", latencyPair(dash.requestP50, dash.requestP95), "p50 / p95", Blue, Modifier.weight(1f))
+            MetricCard("РАСПОЗНАВАНИЕ", latencyPair(dash.asrP50, dash.asrP95), "p50 / p95", Mint, Modifier.weight(1f))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MetricCard("ПЕРВЫЙ ТЕКСТ", latencyPair(dash.firstDeltaP50, dash.firstDeltaP95), "p50 / p95", Amber, Modifier.weight(1f))
+            MetricCard("ИНСТРУМЕНТЫ", latencyPair(dash.toolSelectP50, dash.toolSelectP95), "p50 / p95", Blue, Modifier.weight(1f))
+        }
+        MetricCard("ПЕРВЫЙ ЗВУК", latencyPair(dash.firstAudioP50, dash.firstAudioP95), "p50 / p95 · голосовая активация", Mint, Modifier.fillMaxWidth())
         MetricCard("ПРОЦЕССОР", dash.cpuset.ifBlank { "—" }, "${dash.cores} ядер", Amber, Modifier.fillMaxWidth())
         ActivityList(dash.traces, onOpenPanel)
         Spacer(Modifier.height(8.dp))
@@ -411,7 +431,8 @@ private fun ActivityList(traces: List<RequestTrace>, onOpenPanel: (String?, Stri
                 Column(Modifier.weight(1f)) {
                     Text(traceLabel(trace.route, trace.model), color = TextPrimary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
-                        "${formatTraceTime(trace.createdAt)} · ${statusLabel(trace.status)} · ${formatLatency(trace.totalMs)}",
+                        "${formatTraceTime(trace.createdAt)} · ${statusLabel(trace.status)} · ${formatLatency(trace.totalMs)}" +
+                            trace.provider.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty(),
                         color = TextMuted,
                         fontSize = 10.sp,
                     )
@@ -861,6 +882,8 @@ private fun loadDash(runtime: AssistantRuntime): DashSnapshot {
     val llm = runtime.llm.userStatus()
     val speech = runtime.speech.status()
     val cpuset = runCatching { File("/proc/self/cpuset").readText().trim().substringAfterLast('/') }.getOrDefault("")
+    fun timing(name: String, key: String): Double =
+        runtime.metrics.timing(name)[key] ?: 0.0
     return DashSnapshot(
         serverRunning = runtime.isServerRunning(),
         version = runtime.version,
@@ -873,6 +896,17 @@ private fun loadDash(runtime: AssistantRuntime): DashSnapshot {
         llmModel = llm.str("model"),
         llmProvider = llm.str("providerId"),
         llmState = llm.str("state"),
+        llmFallbackActive = llm["fallbackActive"]?.jsonPrimitive?.booleanOrNull == true,
+        requestP50 = timing("request.total_ms", "p50"),
+        requestP95 = timing("request.total_ms", "p95"),
+        asrP50 = timing("speech.asr_ms", "p50"),
+        asrP95 = timing("speech.asr_ms", "p95"),
+        firstDeltaP50 = timing("llm.first_delta_ms", "p50"),
+        firstDeltaP95 = timing("llm.first_delta_ms", "p95"),
+        firstAudioP50 = timing("wake.first_audio_ms", "p50"),
+        firstAudioP95 = timing("wake.first_audio_ms", "p95"),
+        toolSelectP50 = timing("tools.select_ms", "p50"),
+        toolSelectP95 = timing("tools.select_ms", "p95"),
         devices = runCatching { runtime.store.listDevices().size }.getOrDefault(0),
         queueDepth = runtime.scheduler.queueDepth(),
         cpuset = cpuset,
@@ -891,21 +925,34 @@ private fun readBattery(context: android.content.Context): BatteryState {
 private fun JsonObject.str(key: String): String =
     this[key]?.jsonPrimitive?.contentOrNull.orEmpty()
 
-private fun llmLabel(state: String): String = when (state) {
-    "available" -> "ГОТОВА"
-    "unavailable" -> "НЕТ СВЯЗИ"
-    "quota_exceeded" -> "ЛИМИТ"
-    "not_configured" -> "НЕТ КЛЮЧА"
-    "offline" -> "ОФЛАЙН"
-    "test" -> "ТЕСТ"
+private fun llmLabel(state: String, fallbackActive: Boolean = false): String = when {
+    fallbackActive -> "РЕЗЕРВ"
+    state == "available" -> "ГОТОВА"
+    state == "unavailable" -> "НЕТ СВЯЗИ"
+    state == "cooling" -> "ПАУЗА"
+    state == "quota_exceeded" -> "ЛИМИТ"
+    state == "not_configured" -> "НЕТ КЛЮЧА"
+    state == "offline" -> "ОФЛАЙН"
+    state == "test" -> "ТЕСТ"
     else -> "НЕ ПРОВЕРЕНА"
 }
 
-private fun llmColor(state: String): Color = when (state) {
-    "available" -> Mint
-    "unavailable", "not_configured", "offline" -> Coral
-    "quota_exceeded" -> Amber
+private fun llmColor(state: String, fallbackActive: Boolean = false): Color = when {
+    fallbackActive -> Amber
+    state == "available" -> Mint
+    state == "unavailable" || state == "not_configured" || state == "offline" -> Coral
+    state == "cooling" || state == "quota_exceeded" -> Amber
     else -> Blue
+}
+
+private fun latencyPair(p50: Double, p95: Double): String {
+    if (p50 <= 0.0 && p95 <= 0.0) return "—"
+    fun fmt(v: Double): String = when {
+        v <= 0.0 -> "—"
+        v < 1_000 -> "${v.toInt()} мс"
+        else -> String.format(Locale.US, "%.1f с", v / 1000.0)
+    }
+    return "${fmt(p50)} / ${fmt(p95)}"
 }
 
 private fun traceColor(status: String): Color = when (status) {

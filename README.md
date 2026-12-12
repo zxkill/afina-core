@@ -12,6 +12,10 @@
 
 **Русский** · [English](README.en.md)
 
+> **Фокус разработки.** Сервер, его встроенный дашборд и модули развиваются как
+> единое приложение. Android-клиент `afina-clients` временно заморожен и не
+> является критерием совместимости; см. `afina-clients/docs/PAUSED.md`.
+
 [![Последний релиз](https://img.shields.io/github/v/release/zxkill/afina-core?style=flat-square&label=release&color=7c5cff)](https://github.com/zxkill/afina-core/releases/latest)
 [![Сборка](https://github.com/zxkill/afina-core/actions/workflows/android.yml/badge.svg?branch=main)](https://github.com/zxkill/afina-core/actions/workflows/android.yml)
 [![Android 9+](https://img.shields.io/badge/Android-9%2B-3ddc84?style=flat-square&logo=android&logoColor=white)](https://github.com/zxkill/afina-core#установка)
