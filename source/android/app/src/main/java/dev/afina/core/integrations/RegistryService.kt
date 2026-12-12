@@ -97,7 +97,9 @@ class RegistryService(
         })
 
     fun installFromCatalog(userId: String, moduleId: String, preserveEnabled: Boolean = false): InstallResponse {
-        val item = catalog(userId).modules.firstOrNull { it.id == moduleId }
+        // Always refresh before installing: a 5-minute cache must not reinstall
+        // the previous version right after a module release.
+        val item = catalog(userId, force = true).modules.firstOrNull { it.id == moduleId }
             ?: return InstallResponse(false, "Модуля нет в каталоге.")
         val manifest = item.manifestUrl ?: return InstallResponse(false, "В каталоге отсутствует манифест.")
         return installFromUrl(userId, manifest, item.packageUrl, item.sha256, item.signature, item.official,

@@ -3,6 +3,12 @@
 Все заметные изменения Афины Core. Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версии соответствуют тегам GitHub Releases.
 
+## [0.6.18] — 2026-12-12
+
+- Bundled memory 0.4.10; `memory_profile` returns remembered facts.
+- Memory recall triggers accept common word orders.
+- Module installs always refresh the catalog (no stale 5-minute cache).
+
 ## [0.6.17] — 2026-12-12
 
 - Manifest triggers now prefer the longest matched phrase, so specific
