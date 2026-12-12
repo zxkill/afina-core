@@ -3,6 +3,11 @@
 Все заметные изменения Афины Core. Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версии соответствуют тегам GitHub Releases.
 
+## [0.6.16] — 2026-12-12
+
+- Restored catalog, integrations, profile, users and phone permissions links.
+- Memory 0.4.7 builds LLM context inside the module.
+
 ## [0.6.15] — 2026-12-12
 
 - `MemoryExtension.context(...)`: the memory module builds LLM context itself.
