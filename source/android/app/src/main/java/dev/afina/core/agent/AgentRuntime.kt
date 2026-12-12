@@ -468,7 +468,7 @@ class AgentRuntime(
                 throw LlmException("cloud_policy_blocked", "tool arguments contain sensitive data")
             }
             // The system message is built locally and its context items have
-            // already passed ContextBuilder's per-item cloud policy. Do not
+            // already passed the memory module's per-item cloud policy. Do not
             // replace the whole prompt because its own instructions mention
             // words such as "секреты"; that would erase the conversation
             // context and make the assistant claim it remembers nothing.
