@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
@@ -190,6 +191,7 @@ fun DashboardScreen(
                     state = serverState,
                     battery = battery,
                     onOpenPanel = onOpenPanel,
+                    onLock = { runtime.setAccessLocked(true, "dashboard") },
                 )
                 OledMode.IDLE -> IdleScene(settings, oled, serverState)
                 OledMode.NIGHT -> NightScene(settings, oled, serverState)
@@ -229,9 +231,17 @@ fun DashboardScreen(
                 },
             )
         }
+        if (serverState.locked) {
+            AccessLockOverlay(runtime)
+        } else if (oled.mode != OledMode.ACTIVE) {
+            IconButton(
+                onClick = { runtime.setAccessLocked(true, "dashboard") },
+                modifier = Modifier.align(Alignment.TopEnd).padding(top = 40.dp, end = 16.dp),
+            ) {
+                Icon(Icons.Default.Lock, contentDescription = "Заблокировать Афину", tint = TextMuted)
+            }
+        }
     }
-
-    PinPromptDialog(runtime)
 }
 
 // ------------------------------------------------------------------ scene
@@ -245,12 +255,13 @@ private fun ActiveScene(
     state: ServerState,
     battery: BatteryState,
     onOpenPanel: (String?, String?) -> Unit,
+    onLock: () -> Unit,
 ) {
     val pager = rememberPagerState(pageCount = { ScenePage.entries.size })
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 600.dp
         Column(Modifier.fillMaxSize()) {
-            SceneHeader(dash, battery, onOpenPanel)
+            SceneHeader(dash, battery, onOpenPanel, onLock)
             HorizontalPager(
                 state = pager,
                 modifier = Modifier.weight(1f),
@@ -472,26 +483,28 @@ private fun DialogueCard(state: ServerState, onOpenPanel: (String?, String?) -> 
     HairlineCard(Modifier.fillMaxWidth()) {
         SectionLabel("ВЫ СКАЗАЛИ")
         Text(
-            state.lastPhrase.ifBlank { "Скажите «Афина…» или коснитесь сцены." },
-            color = if (state.lastPhrase.isBlank()) TextMuted else TextPrimary,
+            if (state.locked) "Команды отключены"
+            else state.lastPhrase.ifBlank { "Скажите «Афина…» или коснитесь сцены." },
+            color = TextMuted,
             fontSize = 17.sp,
             lineHeight = 22.sp,
             maxLines = if (expanded) 12 else 2,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.clickable { expanded = !expanded },
+            modifier = Modifier.clickable { if (!state.locked) expanded = !expanded },
         )
         Spacer(Modifier.height(6.dp))
         SectionLabel("АФИНА")
         Text(
-            state.lastReply.ifBlank { "Готова помочь." },
-            color = if (state.lastReply.isBlank()) TextMuted else ClockColor,
+            if (state.locked) "Разблокируйте на дашборде, чтобы продолжить."
+            else state.lastReply.ifBlank { "Готова помочь." },
+            color = TextMuted,
             fontSize = 15.sp,
             lineHeight = 20.sp,
             maxLines = if (expanded) 16 else 3,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.clickable { expanded = !expanded },
+            modifier = Modifier.clickable { if (!state.locked) expanded = !expanded },
         )
-        if (state.stage == ServerStage.ERROR) {
+        if (state.stage == ServerStage.ERROR && !state.locked) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(errorText(state.errorCode), color = Coral, fontSize = 12.sp, modifier = Modifier.weight(1f))
                 TextButton(onClick = { onOpenPanel("journal", null) }) { Text("Подробнее") }
@@ -506,9 +519,11 @@ private fun StageLine(
     onStop: () -> Unit,
     onStartListen: (() -> Unit)? = null,
 ) {
-    val color = stageColor(state.stage)
+    val color = if (state.locked) Amber else stageColor(state.stage)
     Row(verticalAlignment = Alignment.CenterVertically) {
-        when (state.stage) {
+        if (state.locked) {
+            Icon(Icons.Default.Lock, contentDescription = null, tint = Amber, modifier = Modifier.size(14.dp))
+        } else when (state.stage) {
             ServerStage.THINKING -> PulseDot(color)
             ServerStage.WAKE, ServerStage.LISTENING -> LevelBar(state.micLevel, color, 74.dp)
             ServerStage.SPEAKING -> LevelBar(state.ttsLevel, color, 74.dp)
@@ -517,7 +532,7 @@ private fun StageLine(
         Spacer(Modifier.width(9.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                stageHeadline(state),
+                if (state.locked) "ЗАБЛОКИРОВАНО" else stageHeadline(state),
                 color = color,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,
@@ -611,7 +626,12 @@ private fun NightScene(settings: SettingsRegistryView, oled: OledController, sta
 // ------------------------------------------------------------------ header/clock
 
 @Composable
-private fun SceneHeader(dash: DashSnapshot, battery: BatteryState, onOpenPanel: (String?, String?) -> Unit) {
+private fun SceneHeader(
+    dash: DashSnapshot,
+    battery: BatteryState,
+    onOpenPanel: (String?, String?) -> Unit,
+    onLock: () -> Unit,
+) {
     Row(
         Modifier.fillMaxWidth().padding(start = 18.dp, end = 8.dp, top = 28.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -640,6 +660,9 @@ private fun SceneHeader(dash: DashSnapshot, battery: BatteryState, onOpenPanel: 
             Text(if (dash.serverRunning) "ОНЛАЙН" else "ОФЛАЙН", color = if (dash.serverRunning) Mint else Coral, fontSize = 9.sp, letterSpacing = 1.2.sp)
             if (battery.charging && battery.percent > 0) {
                 Text("· ${battery.percent}%", color = TextMuted, fontSize = 9.sp)
+            }
+            IconButton(onClick = onLock) {
+                Icon(Icons.Default.Lock, contentDescription = "Заблокировать Афину", tint = TextMuted)
             }
             IconButton(onClick = { onOpenPanel(null, null) }) {
                 Icon(Icons.Default.PlayArrow, contentDescription = "Открыть панель", tint = TextMuted)

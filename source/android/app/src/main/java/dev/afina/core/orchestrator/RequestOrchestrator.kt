@@ -64,6 +64,7 @@ class RequestOrchestrator(
     private val scheduler: TaskScheduler,
     private val diagnostics: () -> Map<String, Any?>,
     private val synthesizer: (suspend (String) -> ByteArray?)? = null,
+    private val accessLocked: () -> Boolean = { false },
     private val clock: () -> Long = { System.currentTimeMillis() },
 ) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; explicitNulls = false }
@@ -80,6 +81,17 @@ class RequestOrchestrator(
         val trace = TraceTimer()
         val requestId = request.requestId
         metrics.inc("requests.total")
+        if (accessLocked()) {
+            metrics.inc("security.locked")
+            log.warn("request_blocked_locked", mapOf("origin" to request.origin), requestId)
+            return base(request, Pair(null, request.authenticationLevel)).copy(
+                status = CoreStatus.ERROR,
+                text = "Афина заблокирована. Разблокируйте её на дашборде.",
+                route = "locked",
+                error = CoreError("locked", "access is locked"),
+                processingState = "done",
+            )
+        }
         events.publish(EventBus.REQUEST_RECEIVED, mapOf(
             "inputType" to request.inputType.name, "origin" to request.origin,
         ), persistent = false, requestId = requestId)
@@ -133,7 +145,7 @@ class RequestOrchestrator(
         }
 
         val pre = prePermission(req, effective, routed)
-        if (pre != null && !pre.allowed) {
+        if (pre != null && !pre.allowed && !(pre.requiresConfirmation && req.local)) {
             if (pre.requiresConfirmation && effective.first != null) {
                 return confirmation(req, effective, routed, permissionPrompt(routed, pre.reason), trace)
             }
@@ -234,6 +246,7 @@ class RequestOrchestrator(
     }
 
     suspend fun confirm(confirmationId: String, principal: AuthenticatedPrincipal, approve: Boolean): CoreResult {
+        if (accessLocked()) return errorResult("locked", "Афина заблокирована. Разблокируйте её на дашборде.")
         val pending = store.consumeConfirmation(confirmationId, principal.userId ?: return errorResult("user_required"))
             ?: return errorResult("confirmation_expired", "Подтверждение не найдено, истекло или уже использовано.")
         if (!approve) {
@@ -283,6 +296,7 @@ class RequestOrchestrator(
                 scheduler = scheduler, skills = skills, web = web,
                 sessionId = request.sessionId, diagnostics = diagnostics,
                 cloudTarget = plan.agentState.snapshot.type != "mock" && plan.agentState.snapshot.type != "test",
+                confirmed = request.local,
             )
             val outcome = try {
                 runtime.resume(plan.agentState.copy(request = request), baseContext, approve, null)
@@ -346,6 +360,7 @@ class RequestOrchestrator(
                 scheduler = scheduler,
                 diagnostics = diagnostics,
                 clientTool = onClientTool,
+                confirmed = request.local,
             ))
         }
         val ms = (System.nanoTime() - t0) / 1e6
@@ -414,6 +429,7 @@ class RequestOrchestrator(
                 sessionId = request.sessionId, diagnostics = diagnostics,
                 cloudTarget = snapshot.type != "mock" && snapshot.type != "test",
                 clientTool = onClientTool,
+                confirmed = request.local,
             )
             val outcome = withTimeout(snapshot.agentTimeoutMs.toLong().coerceIn(10_000, 300_000)) {
                 runtime.run(request, systemFull, safeContent, bundle.text, baseContext, onDelta, onReasoning, onTool, onToolDone,
@@ -566,6 +582,12 @@ class RequestOrchestrator(
     /** Voice identity overrides device ownership; text identity comes from the user token. */
     private fun effectiveIdentity(request: CoreRequest): Pair<String?, AuthLevel> {
         return if (request.inputType == InputType.AUDIO) {
+            if (request.local) {
+                // An unlocked local dashboard trusts the owner's physical
+                // presence. Speaker recognition is audit data, not a gate.
+                val owner = store.firstAdmin()?.userId
+                if (owner != null) return Pair(owner, AuthLevel.USER)
+            }
             val identity = request.speakerIdentity
             if (identity?.status == IdentityStatus.RECOGNIZED && identity.userId != null) {
                 val user = store.getUser(identity.userId)

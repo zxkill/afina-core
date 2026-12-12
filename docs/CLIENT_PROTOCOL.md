@@ -79,7 +79,12 @@ self-signed, SAN `afina.local`, `localhost`, `127.0.0.1` и текущий Wi-Fi
 ## 2.1 Живое состояние устройства (3.6.0)
 
 `GET /v1/server/state` (ADMIN) возвращает `stage`, `since`, `lastPhrase`,
-`lastReply`, `activeTool`, `errorCode`, `micLevel`, `ttsLevel`. Стадии:
+`lastReply`, `activeTool`, `errorCode`, `micLevel`, `ttsLevel` и `locked`.
+Если `locked=true`, сервер не выполняет команды: `/query`, `/query/stream`,
+`/voice`, `/voice/transcribe`, `/confirm` и `/tools/execute` отвечают
+`403 locked`. Разблокировать может только сам дашборд на телефоне через
+биометрию или PIN устройства; удалённый клиент этого сделать не может.
+Замок закрыт после каждого перезапуска процесса. Стадии:
 `IDLE`, `WAKE`, `LISTENING`, `THINKING`, `TOOL`, `SPEAKING`, `CONFIRM`,
 `ERROR`, `CANCELLED`. ADMIN-клиент получает тот же объект по `/ws/device`
 сообщением `{"type":"server_state","state":{...}}`. Обычным пользователям

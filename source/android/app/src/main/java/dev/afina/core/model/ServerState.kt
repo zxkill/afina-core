@@ -36,4 +36,6 @@ data class ServerState(
     val micLevel: Float = 0f,
     /** Normalized TTS level for the speaking indicator (0..1). */
     val ttsLevel: Float = 0f,
+    /** The local dashboard is locked and command execution is disabled. */
+    val locked: Boolean = false,
 )

@@ -198,6 +198,7 @@ fun Application.apiModule(runtime: AssistantRuntime) {
 
             post("/query") {
                 val p = call.requirePrincipal(runtime) ?: return@post
+                call.requireUnlocked(runtime)
                 if (!runtime.requestLimiter.allow("req:${p.deviceId}")) throw ApiException(HttpStatusCode.TooManyRequests, "rate_limit", "too many requests")
                 call.requireReplay(runtime, p)
                 val body = call.receiveLimitedJson<QueryRequest>(32 * 1024)
@@ -235,6 +236,7 @@ fun Application.apiModule(runtime: AssistantRuntime) {
                     origin = "http",
                     capabilities = emptySet(),
                     executionDeadline = System.currentTimeMillis() + 30_000,
+                    local = call.isLocalApi(runtime),
                 )
                 val result = try {
                     runtime.orchestrator.handle(
@@ -269,6 +271,7 @@ fun Application.apiModule(runtime: AssistantRuntime) {
 
             post("/query/stream") {
                 val p = call.requirePrincipal(runtime) ?: return@post
+                call.requireUnlocked(runtime)
                 if (!runtime.requestLimiter.allow("req:${p.deviceId}")) throw ApiException(HttpStatusCode.TooManyRequests, "rate_limit", "too many requests")
                 call.requireReplay(runtime, p)
                 val body = call.receiveLimitedJson<QueryRequest>(32 * 1024)
@@ -307,6 +310,7 @@ fun Application.apiModule(runtime: AssistantRuntime) {
                     origin = "http_stream",
                     capabilities = emptySet(),
                     executionDeadline = System.currentTimeMillis() + 60_000,
+                    local = call.isLocalApi(runtime),
                 )
                 val streamJob = kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]
                 call.respondTextWriter(ContentType.parse("application/x-ndjson")) {
@@ -551,6 +555,7 @@ fun Application.apiModule(runtime: AssistantRuntime) {
 
             post("/voice/transcribe") {
                 val p = call.requirePrincipal(runtime) ?: return@post
+                call.requireUnlocked(runtime)
                 if (!runtime.requestLimiter.allow("voice:${p.deviceId}")) {
                     throw ApiException(HttpStatusCode.TooManyRequests, "rate_limit", "too many requests")
                 }
@@ -591,6 +596,7 @@ fun Application.apiModule(runtime: AssistantRuntime) {
 
             post("/voice") {
                 val p = call.requirePrincipal(runtime) ?: return@post
+                call.requireUnlocked(runtime)
                 if (!runtime.requestLimiter.allow("voice:${p.deviceId}")) throw ApiException(HttpStatusCode.TooManyRequests, "rate_limit", "too many requests")
                 call.requireReplay(runtime, p)
                 runtime.cancelActiveSpeech(p.userId ?: p.deviceId)
@@ -639,6 +645,7 @@ fun Application.apiModule(runtime: AssistantRuntime) {
                     origin = "http_voice",
                     capabilities = emptySet(),
                     executionDeadline = System.currentTimeMillis() + 45_000,
+                    local = call.isLocalApi(runtime),
                 )
                 val result = try {
                     runtime.orchestrator.handle(
@@ -673,6 +680,7 @@ fun Application.apiModule(runtime: AssistantRuntime) {
 
             post("/confirm") {
                 val p = call.requirePrincipal(runtime) ?: return@post
+                call.requireUnlocked(runtime)
                 if (p.authLevel !in setOf(AuthLevel.USER, AuthLevel.STRONG)) {
                     throw ApiException(HttpStatusCode.Forbidden, "user_token_required", "PIN-authenticated user token required")
                 }
@@ -724,6 +732,7 @@ fun Application.apiModule(runtime: AssistantRuntime) {
                     ),
                     queueDepth = runtime.scheduler.queueDepth(),
                     backgroundStopped = runtime.scheduler.isStopped(),
+                    locked = runtime.isAccessLocked(),
                     metrics = mapOf(
                         "requests" to (metrics["counters"] as? Map<*, *>)?.get("requests.total").toString(),
                         "lastRequestMs" to (metrics["gauges"] as? Map<*, *>)?.get("last.request_ms").toString(),
@@ -1099,6 +1108,7 @@ fun Application.apiModule(runtime: AssistantRuntime) {
              */
             post("/tools/execute") {
                 val p = call.requirePrincipal(runtime) ?: return@post
+                call.requireUnlocked(runtime)
                 if (p.userId == null) throw ApiException(HttpStatusCode.Forbidden, "user_required", "user token required")
                 if (!runtime.requestLimiter.allow("tool-exec:${p.deviceId}")) {
                     throw ApiException(HttpStatusCode.TooManyRequests, "rate_limit", "too many tool calls")
@@ -1115,7 +1125,7 @@ fun Application.apiModule(runtime: AssistantRuntime) {
                     args = body.args as? JsonObject ?: JsonObject(emptyMap()),
                     requestId = requestId,
                     sessionId = null,
-                    confirmed = body.confirmed,
+                    confirmed = body.confirmed || call.isLocalApi(runtime),
                     directClient = true,
                 )
                 call.respond(ToolExecuteResponse(
@@ -2037,8 +2047,16 @@ private fun pcm16ToFloat(bytes: ByteArray): FloatArray {
     return out
 }
 
-private suspend fun ApplicationCall.requireReplay(runtime: AssistantRuntime, principal: AuthenticatedPrincipal) {
-    val requestId = request.headers["X-Request-Id"]
+private fun ApplicationCall.isLocalApi(runtime: AssistantRuntime): Boolean =
+    request.headers["X-Afina-Local"] == runtime.localApiSecret
+
+private fun ApplicationCall.requireUnlocked(runtime: AssistantRuntime) {
+    if (runtime.isEffectivelyLocked()) {
+        throw ApiException(HttpStatusCode.Forbidden, "locked", "Afina is locked; unlock it on the dashboard")
+    }
+}
+
+private suspend fun ApplicationCall.requireReplay(runtime: AssistantRuntime, principal: AuthenticatedPrincipal) {    val requestId = request.headers["X-Request-Id"]
         ?: throw ApiException(HttpStatusCode.BadRequest, "replay_protection", "X-Request-Id is required")
     val nonce = request.headers["X-Nonce"]
         ?: throw ApiException(HttpStatusCode.BadRequest, "replay_protection", "X-Nonce is required")
@@ -2072,6 +2090,7 @@ private suspend fun ApplicationCall.requireAdmin(runtime: AssistantRuntime): Aut
 
 private suspend fun ApplicationCall.requireAdminStrong(runtime: AssistantRuntime): AuthenticatedPrincipal {
     val p = requireAdmin(runtime)
+    requireUnlocked(runtime)
     if (p.authLevel != AuthLevel.STRONG) throw ApiException(HttpStatusCode.Forbidden, "step_up_required", "STRONG token required; call /v1/auth/stepup")
     return p
 }

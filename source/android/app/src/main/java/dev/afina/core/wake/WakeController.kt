@@ -10,15 +10,12 @@ import dev.afina.core.model.IdentityStatus
 import dev.afina.core.model.InputType
 import dev.afina.core.model.ServerStage
 import dev.afina.core.model.SpeakerIdentity
-import dev.afina.core.model.AuthenticatedPrincipal
 import dev.afina.core.ui.playWavBlocking
 import dev.afina.core.wavBytes
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -305,6 +302,12 @@ class WakeController internal constructor(
     }
 
     private suspend fun processSegment(pcm: FloatArray, identityPcm: FloatArray) {
+        if (runtime.isEffectivelyLocked()) {
+            manualListen = false
+            manualUntil = 0
+            setState(WakeState.LISTENING)
+            return
+        }
         val strict = settings.getBool("wake_strict_voice")
         val followUp = state == WakeState.FOLLOW_UP
         val manual = manualListen
@@ -332,12 +335,7 @@ class WakeController internal constructor(
                 return
             }
             setState(WakeState.TRIGGERED)
-            val pinUser = if (needsPin(asr.text)) requestPin(asr.text) else null
-            if (needsPin(asr.text) && pinUser == null) {
-                setState(WakeState.LISTENING)
-                return
-            }
-            answer(asr.text, identity, pinUser)
+            answer(asr.text, identity)
             return
         }
         if (followUp) {
@@ -371,12 +369,7 @@ class WakeController internal constructor(
                 return
             }
             runtime.updateServerState(phrase = asr.text)
-            val pinUser = if (needsPin(asr.text)) requestPin(asr.text) else null
-            if (needsPin(asr.text) && pinUser == null) {
-                setState(WakeState.LISTENING)
-                return
-            }
-            answer(asr.text, identity, pinUser)
+            answer(asr.text, identity)
             return
         }
 
@@ -432,105 +425,25 @@ class WakeController internal constructor(
             "identity" to identity.status.name,
             "userId" to (identity.userId ?: ""),
         ))
-        val pinUser = if (needsPin(match.command)) requestPin(match.command) else null
-        if (needsPin(match.command) && pinUser == null) {
-            setState(WakeState.LISTENING)
-            return
-        }
-        answer(match.command, identity, pinUser)
-    }
-
-    private fun needsPin(command: String): Boolean =
-        settings.getBool("wake_pin_sensitive") && WakePolicy.isSensitive(command)
-
-    private suspend fun requestPin(command: String): AuthenticatedPrincipal? {
-        currentCoroutineContext().ensureActive()
-        val deferred = CompletableDeferred<AuthenticatedPrincipal?>()
-        val prompt = PinPrompt(
-            id = UUID.randomUUID().toString(),
-            title = "Подтверждение действия",
-            command = command,
-            expiresAt = System.currentTimeMillis() + 60_000,
-        )
-        runtime.pinPrompt.value = prompt
-        val owner = CoroutineScope(currentCoroutineContext())
-        runtime.pinSubmitHandler = { pin -> owner.launch { verifyPin(pin, deferred, prompt.id) } }
-        runtime.pinCancelHandler = { deferred.complete(null) }
-        setState(WakeState.COMMAND)
-        runtime.updateServerState(stage = ServerStage.CONFIRM)
-        val principal = try {
-            runCatching {
-                val wav = runtime.speech.synthesize("Введите PIN на экране")
-                currentCoroutineContext().ensureActive()
-                playWavBytes(wav, 1f)
-            }
-            currentCoroutineContext().ensureActive()
-            withTimeoutOrNull(60_000) { deferred.await() }
-        } finally {
-            deferred.cancel()
-            if (runtime.pinPrompt.value?.id == prompt.id) {
-                runtime.pinPrompt.value = null
-                runtime.pinSubmitHandler = null
-                runtime.pinCancelHandler = null
-            }
-        }
-        if (principal == null) {
-            setState(WakeState.LISTENING)
-            runtime.updateServerState(stage = ServerStage.CANCELLED, error = "")
-            scope.launch {
-                kotlinx.coroutines.delay(1_200)
-                if (runtime.serverState.value.stage == ServerStage.CANCELLED) {
-                    runtime.updateServerState(stage = ServerStage.IDLE)
-                }
-            }
-        }
-        return principal
-    }
-
-    private suspend fun verifyPin(pin: String, deferred: CompletableDeferred<AuthenticatedPrincipal?>, promptId: String) {
-        val prompt = runtime.pinPrompt.value?.takeIf { it.id == promptId && !it.verifying } ?: return
-        runtime.pinPrompt.value = prompt.copy(verifying = true, error = null)
-        val device = runtime.localPrincipalForWake()
-        val admin = runtime.adminUser()?.userId
-        if (device == null || admin == null) {
-            runtime.pinPrompt.value = prompt.copy(verifying = false, error = "Нет администратора")
-            return
-        }
-        val login = withContext(Dispatchers.Default) {
-            runtime.auth.login(admin, pin.trim(), device)
-        }
-        if (deferred.isCompleted || runtime.pinPrompt.value?.id != promptId) return
-        if (login == null) {
-            runtime.pinPrompt.value = prompt.copy(verifying = false, error = "Неверный PIN")
-            return
-        }
-        val principal = runtime.auth.authenticate(login.token)
-        if (principal == null) {
-            runtime.pinPrompt.value = prompt.copy(verifying = false, error = "Не удалось подтвердить")
-            return
-        }
-        deferred.complete(principal)
+        answer(match.command, identity)
     }
 
     private suspend fun answer(
         text: String,
         identity: SpeakerIdentity,
-        pinUser: AuthenticatedPrincipal? = null,
     ) {
         currentCoroutineContext().ensureActive()
         val answerStartedAt = SystemClock.elapsedRealtime()
         runtime.beginAnswer()
         setState(WakeState.THINKING)
         if (settings.getBool("wake_flash_screen")) runtime.requestDisplayWake()
-        val principal = pinUser ?: runtime.localPrincipalForWake()
+        val principal = runtime.localPrincipalForWake()
             ?: error("local device token is missing")
-        val userId = pinUser?.userId
-            ?: if (identity.status == IdentityStatus.RECOGNIZED) identity.userId else null
-        val authLevel = when {
-            pinUser != null -> AuthLevel.USER
-            userId != null -> AuthLevel.VOICE
-            else -> AuthLevel.DEVICE
-        }
+        // While the access lock is open any voice is trusted as the owner's
+        // command. Speaker identity remains audit data, not a second gate.
+        val ownerId = runtime.currentUser()?.userId ?: runtime.adminUser()?.userId
+        val userId = ownerId ?: if (identity.status == IdentityStatus.RECOGNIZED) identity.userId else null
+        val authLevel = if (ownerId != null) AuthLevel.USER else AuthLevel.DEVICE
         val session = runtime.store.createSession(principal.deviceId, userId, identity.status, authLevel)
         val requestId = UUID.randomUUID().toString()
         runtime.traces.begin(
@@ -557,6 +470,7 @@ class WakeController internal constructor(
             origin = "wake",
             capabilities = runtime.availableToolNames(principal).toSet(),
             executionDeadline = System.currentTimeMillis() + 45_000,
+            local = true,
         )
         if (runtime.serverState.value.stage == ServerStage.CANCELLED) {
             runtime.finishTrace(requestId, route = "cancelled", status = "cancelled", error = "cancelled")

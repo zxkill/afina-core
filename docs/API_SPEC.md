@@ -154,7 +154,7 @@ request. Dictation is advertised as `dictation`/`voice_transcribe` in
 
 ### GET /v1/status  (device token)
 
-Returns version, uptime, device/user/role/auth, speech flags, schema/messages, queue depth, background-stopped flag, basic metrics. Since 0.6.19 `metrics` also includes `requestP50Ms`/`requestP95Ms`, `asrP50Ms`/`asrP95Ms`, `llmFirstDeltaP50Ms`/`llmFirstDeltaP95Ms`, `firstAudioP50Ms`/`firstAudioP95Ms` and `toolSelectP50Ms`/`toolSelectP95Ms`; empty values mean that stage has no samples yet. No secrets.
+Returns version, uptime, device/user/role/auth, speech flags, schema/messages, queue depth, background-stopped flag, `locked`, basic metrics. Since 0.6.19 `metrics` also includes `requestP50Ms`/`requestP95Ms`, `asrP50Ms`/`asrP95Ms`, `llmFirstDeltaP50Ms`/`llmFirstDeltaP95Ms`, `firstAudioP50Ms`/`firstAudioP95Ms` and `toolSelectP50Ms`/`toolSelectP95Ms`; empty values mean that stage has no samples yet. No secrets.
 
 ### GET /v1/capabilities  (device or user token)
 
@@ -177,8 +177,15 @@ Body `{"text":"...","requestId":"<uuid>","wantAudio":false,...}`. When
 
 Live device stage: `stage` (`IDLE|WAKE|LISTENING|THINKING|TOOL|SPEAKING|CONFIRM|ERROR|CANCELLED`),
 `since`, `lastPhrase`, `lastReply`, `activeTool`, `errorCode`, `micLevel`,
-`ttsLevel`. ADMIN `/ws/device` clients receive the same object as
+`ttsLevel`, `locked`. ADMIN `/ws/device` clients receive the same object as
 `{"type":"server_state","state":{...}}`.
+
+When `locked=true`, the local dashboard shows only the clock/cached widgets and
+the unlock control. The microphone and command execution are stopped. `/query`,
+`/query/stream`, `/voice`, `/voice/transcribe`, `/confirm` and `/tools/execute`
+return `403 locked`. Only the dashboard can unlock, using the phone's biometric
+or device credential; remote clients cannot unlock. The lock is closed on every
+process start.
 
 ### GET /v1/server/overview  (ADMIN)
 

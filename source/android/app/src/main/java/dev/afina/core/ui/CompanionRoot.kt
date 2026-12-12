@@ -51,6 +51,7 @@ fun CompanionRoot(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val snackbar = remember { SnackbarHostState() }
+    val serverState by runtime.serverState.collectAsState()
     var boot by remember { mutableStateOf<BootState>(if (forceOnboarding) BootState.Onboarding else BootState.Loading) }
     var tab by remember { mutableIntStateOf(initialTab) }
     var bootAttempt by remember { mutableIntStateOf(0) }
@@ -134,6 +135,9 @@ fun CompanionRoot(
                     onLogin = { boot = BootState.Login },
                 )
             }
+            if (boot == BootState.Ready && serverState.locked) {
+                AccessLockOverlay(runtime)
+            }
         }
     }
 }
@@ -182,7 +186,6 @@ private fun MainShell(
     message: (String) -> Unit,
     onLogout: () -> Unit,
 ) {
-    PinPromptDialog(runtime)
     if (settingsPage != null) {
         BackHandler { onSettingsPage(null) }
         SettingsDetailScreen(

@@ -73,7 +73,14 @@ class AssistantRuntime(val context: Context) {
     val pinPrompt = kotlinx.coroutines.flow.MutableStateFlow<dev.afina.core.wake.PinPrompt?>(null)
 
     /** Device-wide stage independent of any open screen. */
-    val serverState = kotlinx.coroutines.flow.MutableStateFlow(ServerState())
+    val serverState = kotlinx.coroutines.flow.MutableStateFlow(ServerState(locked = true))
+    private val accessLockedState = kotlinx.coroutines.flow.MutableStateFlow(true)
+    val accessLocked: kotlinx.coroutines.flow.StateFlow<Boolean> = accessLockedState
+    @Volatile private var accessLockedValue = true
+    /** Registered by AssistantService to stop/start microphone capture. */
+    @Volatile var accessLockChangedHandler: ((Boolean) -> Unit)? = null
+    /** Random header value that distinguishes in-process LocalApi calls from remote clients. */
+    val localApiSecret: String = java.util.UUID.randomUUID().toString()
     private val serverStateLock = Any()
     @Volatile var manualListenHandler: (() -> Boolean)? = null
     @Volatile var manualCaptureActive = false
@@ -91,8 +98,14 @@ class AssistantRuntime(val context: Context) {
         error: String? = null,
         micLevel: Float? = null,
         ttsLevel: Float? = null,
+        locked: Boolean? = null,
         broadcast: Boolean? = null,
     ): ServerState {
+        if (accessLockedValue && stage != null && stage != ServerStage.IDLE) {
+            // A cancelled request must not paint an error or confirmation over
+            // the locked dashboard.
+            return serverState.value
+        }
         val next = synchronized(serverStateLock) {
             val now = System.currentTimeMillis()
             var s = serverState.value
@@ -103,6 +116,7 @@ class AssistantRuntime(val context: Context) {
             if (error != null) s = s.copy(errorCode = error.take(120))
             if (micLevel != null) s = s.copy(micLevel = micLevel.coerceIn(0f, 1f))
             if (ttsLevel != null) s = s.copy(ttsLevel = ttsLevel.coerceIn(0f, 1f))
+            if (locked != null) s = s.copy(locked = locked)
             when (stage) {
                 ServerStage.IDLE -> s = s.copy(activeTool = "", errorCode = "", micLevel = 0f, ttsLevel = 0f)
                 ServerStage.WAKE, ServerStage.LISTENING -> s = s.copy(activeTool = "", errorCode = "")
@@ -153,11 +167,53 @@ class AssistantRuntime(val context: Context) {
         }
     }
 
-    @Volatile var pinSubmitHandler: ((String) -> Unit)? = null
-    @Volatile var pinCancelHandler: (() -> Unit)? = null
-    fun submitPin(pin: String) { pinSubmitHandler?.invoke(pin) }
+    /** The dashboard lock disables command execution. */
+    fun isEffectivelyLocked(): Boolean = accessLockedValue
+
+    fun isAccessLocked(): Boolean = accessLockedValue
+
+    /**
+     * Locks command execution and stops the local microphone. The dashboard
+     * clock and cached widgets stay visible; the server itself keeps running.
+     */
+    fun setAccessLocked(locked: Boolean, reason: String = "manual") {
+        if (accessLockedValue == locked) return
+        accessLockedValue = locked
+        accessLockedState.value = locked
+        if (locked) {
+            cancelPin()
+            val pending = activeRequests.toMap()
+            activeRequests.clear()
+            pending.forEach { (id, entry) ->
+                entry.second.cancel(kotlinx.coroutines.CancellationException("access_locked"))
+                clientToolHub.cancelRequest(id)
+            }
+            activeSpeechStreams.values.forEach { it.cancel(stopEngine = false) }
+            activeSpeechStreams.clear()
+            runCatching { speech.stopTts() }
+            runCatching { dev.afina.core.ui.stopPlayback() }
+            verifyConfirmationsCleared()
+            serverState.value = serverState.value.copy(
+                lastPhrase = "", lastReply = "", activeTool = "", errorCode = "",
+                micLevel = 0f, ttsLevel = 0f,
+            )
+            updateServerState(
+                stage = ServerStage.IDLE, phrase = "", reply = "", tool = "", error = "",
+                micLevel = 0f, ttsLevel = 0f, locked = true, broadcast = true,
+            )
+            log.info("access_locked", mapOf("reason" to reason))
+        } else {
+            updateServerState(stage = ServerStage.IDLE, locked = false, broadcast = true)
+            log.info("access_unlocked", mapOf("reason" to reason))
+        }
+        accessLockChangedHandler?.invoke(locked)
+    }
+
+    private fun verifyConfirmationsCleared() {
+        runCatching { store.clearPendingConfirmations() }
+    }
+
     fun cancelPin() {
-        pinCancelHandler?.invoke()
         pinPrompt.value = null
     }
     private val displayWakeRequestFlow = kotlinx.coroutines.flow.MutableStateFlow(0L)
@@ -215,7 +271,7 @@ class AssistantRuntime(val context: Context) {
     }
     val tools = ToolRegistry()
     /** Thin modular core: every tool call passes through this runtime. */
-    val toolRuntime = ToolRuntime(store, permissions)
+    val toolRuntime = ToolRuntime(store, permissions, accessLocked = { isEffectivelyLocked() })
     val oauth = OAuthService(store)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val integrations = IntegrationService(store, toolRuntime, oauth)
@@ -299,6 +355,7 @@ class AssistantRuntime(val context: Context) {
         scheduler = scheduler,
         diagnostics = { diagnostics() },
         synthesizer = { text -> speech.synthesize(text) },
+        accessLocked = { isEffectivelyLocked() },
     )
 
     private var speechSetupJob: Job? = null

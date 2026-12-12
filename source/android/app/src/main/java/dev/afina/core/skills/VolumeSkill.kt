@@ -58,6 +58,7 @@ class VolumeSkill : Skill {
             store = context.store,
             permissions = context.permissions,
             actions = context.deviceActions,
+            confirmed = context.confirmed,
         ))
         val executed = result.executed?.let { listOf(it) } ?: emptyList()
         val response = when {

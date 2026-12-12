@@ -494,6 +494,7 @@ class LocalApi(private val runtime: AssistantRuntime) {
         conn.connectTimeout = 10_000
         conn.readTimeout = 120_000
         conn.setRequestProperty("Authorization", "Bearer $token")
+        conn.setRequestProperty("X-Afina-Local", runtime.localApiSecret)
         if (replay) replayHeaders(conn)
         return conn
     }

@@ -4,7 +4,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
-import androidx.activity.ComponentActivity
+import androidx.fragment.app.FragmentActivity
 import androidx.activity.compose.setContent
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -20,7 +20,7 @@ import dev.afina.core.i18n.LocalizedContent
  * The display mode, brightness and anti-burn-in shift are owned by
  * [OledController]; this activity only wires the window to it.
  */
-class DashboardActivity : ComponentActivity() {
+class DashboardActivity : FragmentActivity() {
     private lateinit var oled: OledController
 
     override fun onCreate(savedInstanceState: Bundle?) {

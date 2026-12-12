@@ -466,6 +466,10 @@ class CoreStore(context: Context) : SQLiteOpenHelper(context, "core.db", null, 8
         writableDatabase.execSQL("UPDATE users SET role=? WHERE user_id=?", arrayOf(role.name, userId))
     }
 
+    fun clearPendingConfirmations() {
+        writableDatabase.execSQL("DELETE FROM confirmations WHERE used=0")
+    }
+
     /** Local owner recovery / password change. Caller must have physical confirmation. */
     fun setUserPin(userId: String, pin: String): Boolean {
         val salt = ByteArray(16).also { rng.nextBytes(it) }

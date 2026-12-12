@@ -107,6 +107,7 @@ class ToolRuntime(
     private val store: CoreStore,
     private val permissions: PermissionManager,
     private val clock: () -> Long = { System.currentTimeMillis() },
+    private val accessLocked: () -> Boolean = { false },
 ) {
     @Volatile private var modules: Map<String, RegisteredModule> = emptyMap()
     private val windows = ConcurrentHashMap<String, ArrayDeque<Long>>()
@@ -220,6 +221,10 @@ class ToolRuntime(
         val module = modules[descriptor.moduleId]
             ?: return ToolCallResult.failure("tool_not_registered", "Модуль не зарегистрирован.")
         val userId = principal.userId
+        if (accessLocked()) {
+            return audit(descriptor, principal, userId, requestId, started,
+                ToolCallResult.failure("locked", "Афина заблокирована. Разблокируйте её на дашборде."), args)
+        }
         if ("client.direct" in descriptor.permissions && (!directClient || request != null || cloudTarget)) {
             return audit(descriptor, principal, userId, requestId, started,
                 ToolCallResult.failure("permission_denied", "Требуется прямой вызов из клиента."), args)

@@ -197,6 +197,7 @@ data class StatusResponse(
     val database: Map<String, String> = emptyMap(),
     val queueDepth: Int = 0,
     val backgroundStopped: Boolean = false,
+    val locked: Boolean = false,
     val metrics: Map<String, String> = emptyMap(),
 )
 

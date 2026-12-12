@@ -45,6 +45,16 @@ class AssistantService : Service() {
     override fun onCreate() {
         super.onCreate()
         runtime = CoreApp.runtime
+        runtime.accessLockChangedHandler = { locked ->
+            android.os.Handler(mainLooper).post {
+                if (locked) {
+                    stopWake()
+                    updateNotification("Сервер работает • заблокировано")
+                } else if (runtime.settings.getBool("wake_enabled")) {
+                    startWakeForeground()
+                }
+            }
+        }
         createChannels()
     }
 
@@ -122,13 +132,19 @@ class AssistantService : Service() {
     }
 
     private fun wakeNotification() = when {
-        !wakeActive -> "Сервер работает"
+        !wakeActive -> if (runtime.isAccessLocked()) "Сервер работает • заблокировано" else "Сервер работает"
         runtime.settings.getBool("wake_mute") -> "Сервер работает • микрофон выключен"
         wakeController?.currentState() == dev.afina.core.wake.WakeState.ERROR -> "Микрофон недоступен"
         else -> "Сервер работает • слушаю"
     }
 
     private fun startWakeForeground() {
+        if (runtime.isAccessLocked()) {
+            wakeActive = false
+            runCatching { startForegroundWithTypes(NORMAL_TYPES, "Сервер работает • заблокировано") }
+            updateNotification("Сервер работает • заблокировано")
+            return
+        }
         val speech = runtime.speech.status()
         if (!runtime.hasAdmin() || runtime.manualCaptureActive ||
             !runtime.settings.getBool("wake_enabled") || !speech.asrLoaded || !speech.vadLoaded
@@ -168,7 +184,7 @@ class AssistantService : Service() {
         wakeController?.stop()
         wakeActive = false
         runCatching { startForegroundWithTypes(NORMAL_TYPES, "Сервер работает") }
-        updateNotification("Сервер работает")
+        updateNotification(if (runtime.isAccessLocked()) "Сервер работает • заблокировано" else "Сервер работает")
     }
 
     private fun startForegroundWithTypes(types: Int, text: String) {
@@ -177,6 +193,7 @@ class AssistantService : Service() {
     }
 
     override fun onDestroy() {
+        runtime.accessLockChangedHandler = null
         wakeController?.release()
         wakeController = null
         unadvertise()

@@ -55,7 +55,7 @@ class ModuleSkill(
             request = context.request,
             sessionId = context.request.sessionId,
             intent = intent,
-            confirmed = context.params["_confirmed"] == "true",
+            confirmed = context.confirmed || context.params["_confirmed"] == "true",
             cloudTarget = false,
             clientTool = context.clientTool,
         )

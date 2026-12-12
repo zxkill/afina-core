@@ -434,7 +434,7 @@ class SettingsRegistry(private val store: CoreStore) {
             ),
             SettingDef(
                 "wake_strict_voice", SettingGroup.WAKE, SettingType.BOOL, "Только знакомые голоса",
-                "Выключено: Афина отвечает любому голосу, но личные и опасные действия всё равно требуют PIN/подтверждения.",
+                "Выключено: при открытом замке Афина выполняет команды любому голосу. Включено: личные команды только распознанному владельцу.",
                 "0",
             ),
             SettingDef(
@@ -452,11 +452,6 @@ class SettingsRegistry(private val store: CoreStore) {
             SettingDef(
                 "wake_id_threshold_long", SettingGroup.WAKE, SettingType.FLOAT, "Порог голоса, длинные фразы",
                 "Z-score для фраз длиннее 1.5 с. Ниже — мягче.", "-0.15", min = -0.40, max = 0.10, step = 0.01,
-            ),
-            SettingDef(
-                "wake_pin_sensitive", SettingGroup.WAKE, SettingType.BOOL, "PIN для личных действий",
-                "Письма, календарь, память, устройства и опасные команды просят PIN на экране. Время и погода — сразу.",
-                "1",
             ),
             SettingDef(
                 "wake_source", SettingGroup.WAKE, SettingType.ENUM, "Источник микрофона",

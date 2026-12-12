@@ -70,6 +70,8 @@ data class CoreRequest(
     val origin: String,
     val capabilities: Set<String>,
     val executionDeadline: Long,
+    /** Request came from the in-process dashboard, not a remote client. */
+    val local: Boolean = false,
 )
 
 @Serializable
@@ -184,6 +186,8 @@ data class SkillContext(
     val clock: () -> Long = { System.currentTimeMillis() },
     val scheduler: dev.afina.core.scheduler.TaskScheduler? = null,
     val diagnostics: (() -> Map<String, Any?>)? = null,
+    /** The local dashboard is unlocked, so the owner already approved this request. */
+    val confirmed: Boolean = false,
     /** Sends a device tool call to the connected client (ТЗ §11.5). */
     val clientTool: (suspend (deviceId: String, tool: String, args: kotlinx.serialization.json.JsonObject, timeoutMs: Long) -> kotlinx.serialization.json.JsonObject?)? = null,
 )

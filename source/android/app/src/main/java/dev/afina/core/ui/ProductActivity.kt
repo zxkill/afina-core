@@ -5,7 +5,7 @@ import android.app.KeyguardManager
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
-import androidx.activity.ComponentActivity
+import androidx.fragment.app.FragmentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
@@ -14,7 +14,7 @@ import dev.afina.core.app.CoreApp
 import dev.afina.core.app.LocalApi
 import dev.afina.core.i18n.LocalizedContent
 
-class ProductActivity : ComponentActivity() {
+class ProductActivity : FragmentActivity() {
     private lateinit var api: LocalApi
     private var pendingDeviceAction: (() -> Unit)? = null
 
