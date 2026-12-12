@@ -147,3 +147,8 @@ state-changing запросов — `X-Request-Id`, `X-Nonce`, `X-Timestamp` (о
   Google-аккаунт, а Gmail OAuth открывается в Chrome. Контакты читаются из
   `ContactsContract`, поэтому нужен провайдер и синхронизация, а не только
   приложение-клиент.
+- **Календарь не открывается или пуст:** установи Google Calendar
+  (`com.google.android.calendar`) или Samsung Calendar. `calendar.open` передаёт
+  `content://com.android.calendar/time` с MIME `time/epoch`; `calendar.list`
+  читает `CalendarContract` и требует добавленный Google-аккаунт для синхронизации
+  событий.
