@@ -19,7 +19,7 @@
   таблиц, сервисов, маршрутов, экранов и голосовых фраз погоды/почты/памяти.
 - Память: только `MemoryExtension` (`integrations/ModuleCode.kt`). Ядро вызывает
   `context(request, purpose, maxChars)`, получает `ContextBundle` и не читает
-  память само. `ContextBuilder` и `MemoryRepository` в ядре отсутствуют.
+  память само. `ContextBuilder` и core-`MemoryRepository` в ядре отсутствуют.
 - Модули получают только `ModuleHost`/`ModuleData`/`ModuleStorage`; `CoreStore`
   им недоступен.
 - Интенты и фразы модулей — в `manifest.triggers`; `IntentRouter` выбирает самую
