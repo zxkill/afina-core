@@ -764,7 +764,7 @@ class WakeController internal constructor(
     @Synchronized
     private fun openStopWindow(): Boolean {
         val now = SystemClock.elapsedRealtime()
-        if (stopWindowActive || now - lastStopWindowAt < 2_000) return false
+        if (stopWindowActive || now - lastStopWindowAt < 3_000) return false
         if (!bargeIn || state != WakeState.SPEAKING || runtime.isEffectivelyLocked()) return false
         stopWindowActive = true
         stopWindowUntil = now + 2_500
