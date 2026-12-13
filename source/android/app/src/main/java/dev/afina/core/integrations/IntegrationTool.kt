@@ -43,10 +43,18 @@ class IntegrationToolAdapter(
     )
 
     override suspend fun execute(context: ToolContext): ToolResult {
+        // The agent passes every argument as a string. Array/object arguments
+        // declared in the module schema are parsed back so tools receive real
+        // JSON lists (mail ids, filters) instead of a quoted string.
+        val properties = (descriptor.tool.args as? JsonObject)?.get("properties") as? JsonObject
         val args = buildJsonObject {
             for ((key, value) in context.params) {
                 if (key.startsWith("_")) continue
-                put(key, JsonPrimitive(value))
+                val type = ((properties?.get(key) as? JsonObject)?.get("type") as? JsonPrimitive)?.contentOrNull
+                val parsed = if (type == "array" || type == "object") {
+                    runCatching { ModuleManifests.json.parseToJsonElement(value) }.getOrNull()
+                } else null
+                put(key, parsed ?: JsonPrimitive(value))
             }
         }
         val result = runtime.execute(

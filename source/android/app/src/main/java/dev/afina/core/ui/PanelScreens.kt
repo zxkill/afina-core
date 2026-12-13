@@ -1408,6 +1408,8 @@ private fun IntegrationSettingsForm(
     val schema = module.settingsSchema as? JsonObject
     val props = schema?.get("properties") as? JsonObject
     val schemaDescription = schema?.panelString("description").orEmpty()
+    val helpLinks = (schema?.get("links") as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
+    val context = LocalContext.current
     if (props == null || props.isEmpty()) {
         Text("У модуля нет пользовательских настроек",
             style = MaterialTheme.typography.bodySmall,
@@ -1443,6 +1445,18 @@ private fun IntegrationSettingsForm(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+        helpLinks.forEach { link ->
+            val title = link.panelString("title").trim()
+            val url = link.panelString("url").trim()
+            if (title.isNotEmpty() && url.startsWith("https://")) {
+                OutlinedButton(
+                    onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(title)
+                }
+            }
         }
         props.forEach { (name, element) ->
             val spec = element as? JsonObject ?: return@forEach

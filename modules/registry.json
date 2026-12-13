@@ -60,7 +60,7 @@
       "name": "Почта",
       "version": "0.1.1",
       "author": "Afina Core",
-      "description": "Сводка и поиск Gmail с отдельным подключением OAuth.",
+      "description": "Сводка, поиск и умная чистка Gmail: реклама, спам и старые письма с подтверждением.",
       "category": "email",
       "permissions": [
         "email.read",
@@ -74,12 +74,12 @@
       "sha256": "16ec44fd09a5dcbb648f182d4ff4e8ebc6b5d3a2a394650e7c0d8b93da6d4ec5",
       "signature": "38rux/YRnAyM9V2s7/vFKGpGqyukvREP/bvAnG0iyInolajK5rGg6GjKFpZYPoY7wP1nRNrDR/OJTFYYciNZDw==",
       "executable": {
-        "version": "0.2.4",
-        "minServerVersion": "0.7.1",
-        "manifestUrl": "https://github.com/zxkill/afina-module-email/releases/download/v0.2.4/manifest.json",
-        "packageUrl": "https://github.com/zxkill/afina-module-email/releases/download/v0.2.4/module.zip",
-        "sha256": "127b4f3e52289c9e33d80c8671bea21f123add914e5819cdf5c852512b66098f",
-        "signature": "063mnB/w6RnSx9yO6CYQaP1mgBSyIipdzzIRGA2G22jP2zOTT5fLe8Q74MZkOrUeAeIed2qTuVmG6e5j32L4CA=="
+        "version": "0.3.0",
+        "minServerVersion": "0.7.2",
+        "manifestUrl": "https://github.com/zxkill/afina-module-email/releases/download/v0.3.0/manifest.json",
+        "packageUrl": "https://github.com/zxkill/afina-module-email/releases/download/v0.3.0/module.zip",
+        "sha256": "aa880ace2bb3e2248d7e870190c7f630059582a1ad6ce823c24467c3c59fffdc",
+        "signature": "77Urq4B4hm8UIY2JI3hIoxuhHx6O8VU3DHHib2Cn3LKhuvgJkOD97i88TyP4rdouCgCH8jdAt2lF6cztzqaMBg=="
       }
     },
     {
