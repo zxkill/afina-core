@@ -17,6 +17,9 @@ val d8 = androidSdk.resolve("build-tools/$buildTools/${if (windows) "d8.bat" els
 layout.buildDirectory.set(moduleDir.resolve("build"))
 kotlin.sourceSets.named("main") { kotlin.setSrcDirs(listOf(moduleDir.resolve("src/main/kotlin"))) }
 
+kotlin.sourceSets.named("test") { kotlin.setSrcDirs(listOf(moduleDir.resolve("src/test/kotlin"))) }
+tasks.test { workingDir(moduleDir) }
+
 val onnxAar by configurations.creating { isTransitive = false }
 val onnxClasses = layout.buildDirectory.file("sdk/onnx-runtime.jar")
 val extractOnnx by tasks.registering {
@@ -34,6 +37,10 @@ val extractOnnx by tasks.registering {
 }
 
 dependencies {
+    testImplementation(files(sdk, platform))
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-serialization-json-jvm:1.6.3")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.8.1")
     compileOnly(files(sdk, platform))
     compileOnly("org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.8.1")
     compileOnly("org.jetbrains.kotlinx:kotlinx-serialization-json-jvm:1.6.3")

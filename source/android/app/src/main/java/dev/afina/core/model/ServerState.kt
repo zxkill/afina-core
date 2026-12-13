@@ -41,4 +41,5 @@ data class ServerState(
     /** Pending confirmation from the wake/voice flow, shown on the dashboard. */
     val confirmationId: String = "",
     val confirmationPrompt: String = "",
+    val displayText: String = "",
 )

@@ -483,6 +483,9 @@ class WakeController internal constructor(
         currentCoroutineContext().ensureActive()
         if (epoch != segmentEpoch) return
         val answerStartedAt = SystemClock.elapsedRealtime()
+        // THINKING clears the old dialog, so capture the decision before changing stage.
+        val pending = runtime.serverState.value
+        val decision = pending.voiceDecision(text)
         runtime.beginAnswer()
         setState(WakeState.THINKING)
         runtime.updateServerState(stage = ServerStage.THINKING)
@@ -490,38 +493,27 @@ class WakeController internal constructor(
         if (settings.getBool("wake_flash_screen")) runtime.requestDisplayWake()
         val principal = runtime.localPrincipalForWake()
             ?: error("local device token is missing")
-        // A pending action from the previous turn owns the next short answer:
-        // "да/подтверждаю/удаляй" must confirm it, not start a new LLM request.
-        val pendingConfirm = runtime.serverState.value
-        if (pendingConfirm.stage == ServerStage.CONFIRM && pendingConfirm.confirmationId.isNotBlank()) {
-            val normalized = text.lowercase().trim().trimEnd('.', '!', '?', ',', '…')
-            val cancel = normalized in setOf("отмена", "отмени", "нет", "не надо", "оставь", "не удаляй")
-            val approve = normalized in setOf(
-                "да", "давай", "подтверждаю", "подтверди", "удаляй", "удали", "убирай", "ок", "хорошо", "конечно",
-            )
-            if (approve || cancel) {
-                // The confirmation belongs to the signed-in owner; the wake
-                // principal is the device token, which cannot consume it.
-                val confirmPrincipal = runtime.currentPrincipal() ?: principal
-                val result = runtime.orchestrator.confirm(pendingConfirm.confirmationId, confirmPrincipal, approve)
-                val answerText = result.text.orEmpty()
-                runtime.updateServerState(
-                    stage = ServerStage.SPEAKING, reply = answerText, clearConfirmation = true,
-                )
-                setState(WakeState.SPEAKING)
-                if (answerText.isNotBlank()) {
-                    try {
-                        val wav = runtime.speech.synthesize(answerText)
-                        playWavBytes(wav, 1f) { level -> runtime.updateServerState(ttsLevel = level) }
-                    } catch (_: Throwable) {
-                    }
+        if (decision != null) {
+            val confirmPrincipal = runtime.currentPrincipal() ?: principal
+            val result = runtime.orchestrator.confirm(pending.confirmationId, confirmPrincipal, decision)
+            runtime.showResult(result, speaking = true)
+            setState(WakeState.SPEAKING)
+            val answerText = result.text.orEmpty()
+            if (answerText.isNotBlank()) {
+                try {
+                    val wav = runtime.speech.synthesize(answerText)
+                    playWavBytes(wav, 1f) { level -> runtime.updateServerState(ttsLevel = level) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    runtime.log.warn("wake_confirmation_tts_failed")
                 }
-                runtime.updateServerState(
-                    stage = ServerStage.IDLE, reply = answerText, ttsLevel = 0f, clearConfirmation = true,
-                )
-                setState(WakeState.LISTENING)
-                return
             }
+            setState(if (result.requiresConfirmation) WakeState.FOLLOW_UP else WakeState.LISTENING)
+            if (result.requiresConfirmation) {
+                followUpUntil = SystemClock.elapsedRealtime() + settings.getInt("wake_followup_ms")
+            }
+            return
         }
         // While the access lock is open any voice is trusted as the owner's
         // command. Speaker identity remains audit data, not a second gate.
@@ -532,14 +524,14 @@ class WakeController internal constructor(
         // must see the previous turns, not start from a fresh session.
         val existingSession = runtime.tokens.get("session_id")
             ?.let { runtime.store.getSession(it, principal.deviceId) }
-            ?.takeIf { it.userId == null || it.userId == userId }
+            ?.takeIf { it.userId == userId }
         val session = existingSession ?: runtime.store
             .createSession(principal.deviceId, userId, identity.status, authLevel)
             .also { runtime.tokens.put("session_id", it.sessionId) }
         val requestId = UUID.randomUUID().toString()
         runtime.traces.begin(
             requestId, userId ?: principal.userId, principal.deviceId, session.sessionId,
-            runtime.availableToolNames(principal), runtime.llm.activeProvider()?.model.orEmpty(),
+            runtime.availableToolNames(runtime.currentPrincipal() ?: principal), runtime.llm.activeProvider()?.model.orEmpty(),
             origin = "wake",
         )
         runtime.traces.stage(requestId, "transcribed")
@@ -568,6 +560,7 @@ class WakeController internal constructor(
                 request,
                 wantAudio = false,
                 onTool = { name ->
+                    runtime.traces.tool(requestId, name)
                     if (epoch == segmentEpoch) {
                         runtime.updateServerState(stage = ServerStage.TOOL, tool = toolDisplayName(name))
                     }
@@ -603,7 +596,7 @@ class WakeController internal constructor(
             runtime.finishTrace(requestId, route = result.route.orEmpty(), status = "cancelled", error = "cancelled")
             return
         }
-        runtime.updateServerState(stage = ServerStage.SPEAKING, reply = answerText)
+        runtime.showResult(result, speaking = true)
         setState(WakeState.SPEAKING)
         var playbackError: String? = null
         if (answerText.isNotBlank()) {
@@ -656,14 +649,7 @@ class WakeController internal constructor(
             return
         }
         if (result.requiresConfirmation && !result.confirmationId.isNullOrBlank()) {
-            runtime.updateServerState(
-                stage = ServerStage.CONFIRM,
-                reply = answerText,
-                confirmationId = result.confirmationId,
-                confirmationPrompt = result.confirmationPrompt ?: answerText,
-            )
-            // Listen for a short "да/удаляй/отмена"; answer() intercepts it and
-            // calls confirm instead of starting another request.
+            // The dialog was published before speech. Never reopen it after a button press.
             setState(WakeState.FOLLOW_UP)
             followUpUntil = SystemClock.elapsedRealtime() + settings.getInt("wake_followup_ms")
             return
@@ -852,5 +838,14 @@ class WakeController internal constructor(
         runtime.log.warn("wake_failed", mapOf("error" to message))
         if (cause != null) runtime.log.error("wake_failed_detail", cause)
         setState(WakeState.ERROR)
+    }
+}
+
+internal fun dev.afina.core.model.ServerState.voiceDecision(text: String): Boolean? {
+    if (locked || confirmationId.isBlank()) return null
+    return when (text.lowercase().trim().trimEnd('.', '!', '?', ',', '…')) {
+        "отмена", "отмени", "нет", "не надо", "оставь", "не удаляй" -> false
+        "да", "подтверждаю", "подтверди", "удаляй", "удали", "убирай", "ок" -> true
+        else -> null
     }
 }

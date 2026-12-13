@@ -242,7 +242,10 @@ fun Application.apiModule(runtime: AssistantRuntime) {
                 val result = try {
                     runtime.orchestrator.handle(
                         request, wantAudio = body.wantAudio,
-                        onTool = { name -> runtime.updateServerState(stage = ServerStage.TOOL, tool = name) },
+                        onTool = { name ->
+                            runtime.traces.tool(headerRequestId, name)
+                            runtime.updateServerState(stage = ServerStage.TOOL, tool = name)
+                        },
                         onToolDone = { _, _ -> runtime.updateServerState(stage = ServerStage.THINKING) },
                     )
                 } catch (e: Throwable) {
@@ -262,14 +265,7 @@ fun Application.apiModule(runtime: AssistantRuntime) {
                     status = result.status.name.lowercase(),
                     error = result.error?.code,
                 )
-                runtime.updateServerState(
-                    stage = if (result.requiresConfirmation) ServerStage.CONFIRM else ServerStage.IDLE,
-                    reply = result.text.orEmpty(),
-                    error = result.error?.code,
-                    confirmationId = result.confirmationId,
-                    confirmationPrompt = result.confirmationPrompt,
-                    clearConfirmation = !result.requiresConfirmation,
-                )
+                runtime.showResult(result)
                 call.respond(result)
             }
 
@@ -485,18 +481,7 @@ fun Application.apiModule(runtime: AssistantRuntime) {
                             status = result.status.name.lowercase(),
                             error = result.error?.code,
                         )
-                        runtime.updateServerState(
-                            stage = when {
-                                result.status == CoreStatus.ERROR -> ServerStage.ERROR
-                                result.requiresConfirmation -> ServerStage.CONFIRM
-                                else -> ServerStage.IDLE
-                            },
-                            reply = result.text.orEmpty(),
-                            error = result.error?.code,
-                            confirmationId = result.confirmationId,
-                            confirmationPrompt = result.confirmationPrompt,
-                            clearConfirmation = !result.requiresConfirmation,
-                        )
+                        runtime.showResult(result)
                         emit("stage", mapOf("name" to if (result.status == CoreStatus.ERROR) "error" else "done", "label" to if (result.status == CoreStatus.ERROR) "Ошибка" else "Готово"))
                         emitState(if (result.status == CoreStatus.ERROR) "ERROR" else "COMPLETED", if (result.status == CoreStatus.ERROR) "Ошибка" else "Готово")
                         emit("trace", mapOf(
@@ -658,7 +643,10 @@ fun Application.apiModule(runtime: AssistantRuntime) {
                 val result = try {
                     runtime.orchestrator.handle(
                         request, wantAudio = true,
-                        onTool = { name -> runtime.updateServerState(stage = ServerStage.TOOL, tool = name) },
+                        onTool = { name ->
+                            runtime.traces.tool(requestId, name)
+                            runtime.updateServerState(stage = ServerStage.TOOL, tool = name)
+                        },
                         onToolDone = { _, _ -> runtime.updateServerState(stage = ServerStage.THINKING) },
                     )
                 } catch (e: Throwable) {
@@ -674,15 +662,7 @@ fun Application.apiModule(runtime: AssistantRuntime) {
                     tokensIn = usage.first, tokensOut = usage.second,
                     status = result.status.name.lowercase(), error = result.error?.code,
                 )
-                runtime.updateServerState(
-                    stage = when {
-                        result.status == CoreStatus.ERROR -> ServerStage.ERROR
-                        result.requiresConfirmation -> ServerStage.CONFIRM
-                        else -> ServerStage.IDLE
-                    },
-                    reply = result.text.orEmpty(),
-                    error = result.error?.code,
-                )
+                runtime.showResult(result)
                 call.respond(result.copy(metrics = result.metrics + vr.timings + ("speechMs" to vr.speechMs)))
             }
 
@@ -695,11 +675,7 @@ fun Application.apiModule(runtime: AssistantRuntime) {
                 call.requireReplay(runtime, p)
                 val body = call.receiveLimitedJson<ConfirmRequest>(16 * 1024)
                 val result = runtime.orchestrator.confirm(body.confirmationId, p, body.approve)
-                runtime.updateServerState(
-                    stage = if (result.status == CoreStatus.ERROR) ServerStage.ERROR else ServerStage.IDLE,
-                    reply = result.text.orEmpty(),
-                    error = result.error?.code,
-                )
+                runtime.showResult(result)
                 call.respond(result)
             }
 
@@ -1138,7 +1114,7 @@ fun Application.apiModule(runtime: AssistantRuntime) {
                     args = body.args as? JsonObject ?: JsonObject(emptyMap()),
                     requestId = requestId,
                     sessionId = null,
-                    confirmed = body.confirmed || call.isLocalApi(runtime),
+                    confirmed = body.confirmed,
                     directClient = true,
                 )
                 call.respond(ToolExecuteResponse(

@@ -190,7 +190,7 @@ data class SkillContext(
     val clock: () -> Long = { System.currentTimeMillis() },
     val scheduler: dev.afina.core.scheduler.TaskScheduler? = null,
     val diagnostics: (() -> Map<String, Any?>)? = null,
-    /** The local dashboard is unlocked, so the owner already approved this request. */
+    /** Only the specific pending action was explicitly approved. */
     val confirmed: Boolean = false,
     /** Sends a device tool call to the connected client (ТЗ §11.5). */
     val clientTool: (suspend (deviceId: String, tool: String, args: kotlinx.serialization.json.JsonObject, timeoutMs: Long) -> kotlinx.serialization.json.JsonObject?)? = null,
@@ -207,6 +207,7 @@ data class SkillOutcome(
     val confirmationPrompt: String? = null,
     val agentState: dev.afina.core.agent.AgentTaskState? = null,
     val storeConversation: Boolean = true,
+    val modelText: String? = null,
 )
 
 interface Skill {

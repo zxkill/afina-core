@@ -247,6 +247,18 @@ fun DashboardScreen(
             }
         }
     }
+    if (!serverState.locked && serverState.confirmationId.isBlank() && serverState.displayText.isNotBlank()) {
+        val detail = serverState.displayText
+        val close = { runtime.updateServerState(reply = serverState.lastReply); Unit }
+        AlertDialog(
+            onDismissRequest = close,
+            title = { Text("Результат") },
+            text = {
+                Text(detail, Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()))
+            },
+            confirmButton = { TextButton(onClick = close) { Text("Закрыть") } },
+        )
+    }
     if (serverState.confirmationId.isNotBlank() && !serverState.locked) {
         val confirmationId = serverState.confirmationId
         AlertDialog(
@@ -260,24 +272,18 @@ fun DashboardScreen(
             confirmButton = {
                 TextButton(onClick = {
                     scope.launch {
-                        val result = runCatching { api.confirm(confirmationId, true) }.getOrNull()
-                        runtime.updateServerState(
-                            stage = ServerStage.IDLE,
-                            reply = result?.text ?: "Не удалось подтвердить действие.",
-                            clearConfirmation = true,
-                        )
+                        runCatching { api.confirm(confirmationId, true) }.onFailure {
+                            runtime.updateServerState(stage = ServerStage.ERROR, reply = "Не удалось подтвердить действие.")
+                        }
                     }
                 }) { Text("Подтвердить") }
             },
             dismissButton = {
                 TextButton(onClick = {
                     scope.launch {
-                        val result = runCatching { api.confirm(confirmationId, false) }.getOrNull()
-                        runtime.updateServerState(
-                            stage = ServerStage.IDLE,
-                            reply = result?.text ?: "Действие отменено.",
-                            clearConfirmation = true,
-                        )
+                        runCatching { api.confirm(confirmationId, false) }.onFailure {
+                            runtime.updateServerState(stage = ServerStage.ERROR, reply = "Не удалось отменить действие.")
+                        }
                     }
                 }) { Text("Отмена") }
             },

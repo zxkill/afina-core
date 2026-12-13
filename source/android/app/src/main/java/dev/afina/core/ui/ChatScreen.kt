@@ -333,8 +333,9 @@ fun ChatScreen(
                     scope.launch {
                         try {
                             val r = api.confirm(p.id, true)
-                            messages += ChatMessage(false, r.text ?: "Действие выполнено.")
-                            status = "Готов к общению"
+                            messages += ChatMessage(false, r.displayText ?: r.text.orEmpty())
+                            pending = r.confirmationId?.let { PendingConfirmation(it, r.confirmationPrompt ?: r.text.orEmpty()) }
+                            status = if (pending == null) "Готов к общению" else "Ожидает подтверждения"
                         } catch (e: Throwable) { message(e.message ?: "Ошибка подтверждения") }
                     }
                 }) { Text("Подтвердить") }

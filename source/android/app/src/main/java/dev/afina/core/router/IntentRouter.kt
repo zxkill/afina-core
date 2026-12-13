@@ -15,6 +15,7 @@ data class ModuleTrigger(
     val intent: String,
     val phrases: List<String>,
     val params: Map<String, String> = emptyMap(),
+    val exact: Boolean = false,
 )
 
 object RussianText {
@@ -61,7 +62,11 @@ class IntentRouter(private val clock: () -> Long = { System.currentTimeMillis() 
         "петропавловск-камчатск" to "Asia/Kamchatka", "камчатк" to "Asia/Kamchatka",
     )
 
-    fun route(raw: String, zone: ZoneId = ZoneId.systemDefault()): RoutedIntent {
+    fun route(
+        raw: String,
+        zone: ZoneId = ZoneId.systemDefault(),
+        enabled: (ModuleTrigger) -> Boolean = { true },
+    ): RoutedIntent {
         val text = RussianText.normalize(raw)
         if (text.isBlank()) return RoutedIntent("clarify", null, 0.9f, reason = "empty")
 
@@ -95,15 +100,16 @@ class IntentRouter(private val clock: () -> Long = { System.currentTimeMillis() 
         candidates += smalltalkCandidates(text)
         candidates += memoryCandidates(text)
 
-        // Prefer the most specific phrase: "последние письма" must win over
-        // the generic "письма" instead of producing an ambiguity conflict.
+        // Fixed commands must consume the entire utterance. Legacy modules
+        // that parse free-form arguments themselves can still match a fragment.
+        val command = text.trimEnd('.', '!', '?', ',', '…').trimEnd()
         val triggerMatches = moduleTriggers.mapNotNull { trigger ->
             val longest = trigger.phrases
                 .map { RussianText.normalize(it) }
-                .filter { it.isNotBlank() && text.contains(it) }
+                .filter { it.isNotBlank() && (if (trigger.exact) command == it else text.contains(it)) }
                 .maxOfOrNull { it.length }
                 ?: return@mapNotNull null
-            trigger to longest
+            if (enabled(trigger)) trigger to longest else null
         }
         val mostSpecific = triggerMatches.maxOfOrNull { it.second } ?: 0
         for ((trigger, _) in triggerMatches.filter { it.second == mostSpecific }) {
@@ -117,7 +123,7 @@ class IntentRouter(private val clock: () -> Long = { System.currentTimeMillis() 
         // State-changing commands need high confidence and no competing intent.
         val stateChanging = top?.skillId in setOf("volume", "android-device")
         if (top != null) {
-            val conflict = second != null && second.intent != top.intent &&
+            val conflict = second != null && (second.intent != top.intent || second.skillId != top.skillId) &&
                 (top.confidence - second.confidence) < 0.15f
             if (conflict) {
                 return RoutedIntent(

@@ -741,7 +741,7 @@ class CoreStore(context: Context) : SQLiteOpenHelper(context, "core.db", null, 8
     fun recentMessages(conversationId: String, userId: String, limit: Int = 12): List<Pair<String, String>> {
         val c = readableDatabase.rawQuery(
             "SELECT m.role,m.content FROM messages m JOIN conversations c ON c.conversation_id=m.conversation_id " +
-                "WHERE m.conversation_id=? AND c.user_id=? ORDER BY m.created_at DESC LIMIT ?",
+                "WHERE m.conversation_id=? AND c.user_id=? ORDER BY m.created_at DESC, m.rowid DESC LIMIT ?",
             arrayOf(conversationId, userId, limit.toString()),
         )
         val out = mutableListOf<Pair<String, String>>()

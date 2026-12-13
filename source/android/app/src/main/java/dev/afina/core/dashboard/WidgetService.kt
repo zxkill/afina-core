@@ -281,7 +281,7 @@ class WidgetService(private val runtime: AssistantRuntime) {
             request = null,
             sessionId = null,
             intent = null,
-            confirmed = confirmed || !runtime.isEffectivelyLocked(),
+            confirmed = confirmed,
             cloudTarget = false,
         )
     }

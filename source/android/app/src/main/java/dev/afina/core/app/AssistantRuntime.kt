@@ -104,6 +104,7 @@ class AssistantRuntime(val context: Context) {
         confirmationId: String? = null,
         confirmationPrompt: String? = null,
         clearConfirmation: Boolean = false,
+        displayText: String? = null,
     ): ServerState {
         if (accessLockedValue && stage != null && stage != ServerStage.IDLE) {
             // A cancelled request must not paint an error or confirmation over
@@ -115,7 +116,7 @@ class AssistantRuntime(val context: Context) {
             var s = serverState.value
             if (stage != null && stage != s.stage) s = s.copy(stage = stage, since = now)
             if (phrase != null) s = s.copy(lastPhrase = phrase.take(2000))
-            if (reply != null) s = s.copy(lastReply = reply.take(4000))
+            if (reply != null) s = s.copy(lastReply = reply.take(4000), displayText = displayText.orEmpty().take(8000))
             if (tool != null) s = s.copy(activeTool = tool.take(80))
             if (error != null) s = s.copy(errorCode = error.take(120))
             if (micLevel != null) s = s.copy(micLevel = micLevel.coerceIn(0f, 1f))
@@ -128,7 +129,7 @@ class AssistantRuntime(val context: Context) {
                 ServerStage.IDLE -> s = s.copy(activeTool = "", errorCode = "", micLevel = 0f, ttsLevel = 0f)
                 ServerStage.WAKE, ServerStage.LISTENING -> s = s.copy(activeTool = "", errorCode = "")
                 ServerStage.THINKING -> s = s.copy(
-                    activeTool = "", errorCode = "", confirmationId = "", confirmationPrompt = "",
+                    activeTool = "", errorCode = "", confirmationId = "", confirmationPrompt = "", displayText = "",
                 )
                 ServerStage.TOOL -> s = s.copy(errorCode = "")
                 ServerStage.SPEAKING -> s = s.copy(activeTool = "", errorCode = "", micLevel = 0f)
@@ -137,9 +138,9 @@ class AssistantRuntime(val context: Context) {
                 ServerStage.CANCELLED -> s = s.copy(activeTool = "", micLevel = 0f, ttsLevel = 0f)
                 null -> Unit
             }
+            serverState.value = s
             s
         }
-        serverState.value = next
         val shouldBroadcast = broadcast ?: (stage != null || phrase != null || reply != null || tool != null || error != null)
         if (stage != null) {
             events.publish("ServerStateChanged", mapOf("stage" to stage.name), persistent = false)
@@ -148,6 +149,23 @@ class AssistantRuntime(val context: Context) {
             scope.launch { deviceHub?.broadcastServerState(next) }
         }
         return next
+    }
+
+    fun showResult(result: CoreResult, speaking: Boolean = false) {
+        updateServerState(
+            stage = when {
+                result.status == CoreStatus.ERROR -> ServerStage.ERROR
+                result.requiresConfirmation -> ServerStage.CONFIRM
+                speaking -> ServerStage.SPEAKING
+                else -> ServerStage.IDLE
+            },
+            reply = result.text.orEmpty(),
+            displayText = result.displayText,
+            error = result.error?.code,
+            confirmationId = result.confirmationId,
+            confirmationPrompt = result.confirmationPrompt,
+            clearConfirmation = !result.requiresConfirmation,
+        )
     }
 
     fun updateServerStageIf(from: ServerStage, to: ServerStage) {
@@ -208,7 +226,7 @@ class AssistantRuntime(val context: Context) {
             )
             updateServerState(
                 stage = ServerStage.IDLE, phrase = "", reply = "", tool = "", error = "",
-                micLevel = 0f, ttsLevel = 0f, locked = true, broadcast = true,
+                micLevel = 0f, ttsLevel = 0f, locked = true, broadcast = true, clearConfirmation = true,
             )
             log.info("access_locked", mapOf("reason" to reason))
         } else {
@@ -351,6 +369,11 @@ class AssistantRuntime(val context: Context) {
         conversation = conversation,
         memoryExtension = ::memoryExtensionFor,
         agentRuntime = agentRuntime,
+        triggerEnabled = { userId, trigger ->
+            val tool = toolRuntime.module(trigger.moduleId)?.manifest?.intents?.get(trigger.intent)
+            tool != null && toolRuntime.isModuleEnabled(userId, trigger.moduleId) &&
+                toolRuntime.isToolAllowed(userId, "${trigger.moduleId}:$tool")
+        },
         web = web,
         llm = llm,
         events = events,
@@ -594,7 +617,7 @@ class AssistantRuntime(val context: Context) {
         skills.replaceModuleSkills(modules.filter { it.manifest.intents.isNotEmpty() }.map { ModuleSkill(it, toolRuntime) })
         router.updateTriggers(modules.flatMap { module ->
             module.manifest.triggers.map {
-                dev.afina.core.router.ModuleTrigger(module.manifest.id, it.intent, it.phrases, it.params)
+                dev.afina.core.router.ModuleTrigger(module.manifest.id, it.intent, it.phrases, it.params, exact = it.match == "exact")
             }
         })
         ModuleRegistryHolder.update(modules.map { it.manifest })
@@ -602,14 +625,13 @@ class AssistantRuntime(val context: Context) {
 
     /** Metadata-only list used by diagnostics; never includes tool arguments. */
     fun availableToolNames(principal: AuthenticatedPrincipal): List<String> {
-        val snapshot = llm.snapshot("agent") ?: return emptyList()
+        val snapshot = llm.snapshot("agent", autoSelect = true) ?: return emptyList()
         if (!snapshot.supportsTools) return emptyList()
         val allowedModules = toolRuntime.available(principal, principal.userId, principal.deviceId)
-            .map { it.functionName }
-            .toSet()
-        val moduleTools = toolRuntime.descriptors().map { it.functionName }.toSet()
+            .mapTo(hashSetOf()) { it.id }
         return tools.list().filter { meta ->
-            if (meta.id in moduleTools) return@filter meta.id in allowedModules
+            val adapter = tools.get(meta.id) as? IntegrationToolAdapter
+            if (adapter != null && adapter.toolId !in allowedModules) return@filter false
             if (snapshot.mode == "economy" && meta.id.startsWith("web")) return@filter false
             val decision = permissions.check(
                 principal, null, Operation.EXECUTE,

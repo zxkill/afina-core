@@ -53,7 +53,10 @@ data class TriggerManifest(
     val intent: String,
     val phrases: List<String> = emptyList(),
     val params: Map<String, String> = emptyMap(),
-)
+) {
+    // Keep the SDK v1 constructor used by existing DEX modules.
+    val match: String = "contains"
+}
 
 @Serializable
 data class ToolManifest(
@@ -200,6 +203,7 @@ object ModuleManifests {
             errors += "intent_points_to_unknown_tool"
         }
         for (trigger in m.triggers) {
+            if (trigger.match !in setOf("contains", "exact")) errors += "trigger_match_invalid:${trigger.intent}"
             if (trigger.intent !in m.intents) errors += "trigger_unknown_intent:${trigger.intent}"
             if (trigger.phrases.isEmpty() || trigger.phrases.any { it.isBlank() || it.length > 120 }) {
                 errors += "trigger_phrases_invalid:${trigger.intent}"

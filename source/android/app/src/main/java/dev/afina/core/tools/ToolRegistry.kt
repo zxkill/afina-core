@@ -50,6 +50,8 @@ data class ToolResult(
     val executed: ExecutedAction? = null,
     val needsConfirmation: Boolean = false,
     val confirmationPrompt: String? = null,
+    val displayText: String? = null,
+    val modelText: String? = null,
 )
 
 interface Tool {

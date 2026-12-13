@@ -353,7 +353,7 @@ class ToolRuntime(
             } catch (e: Throwable) {
                 ToolCallResult.failure("module_error", (e.message ?: e.javaClass.simpleName).take(300))
             }
-            if (last.ok || attempt >= attempts) break
+            if (last.ok || last.needsConfirmation || attempt >= attempts) break
             delay(120)
         }
         return audit(descriptor, principal, userId, requestId, started, last, args)

@@ -55,7 +55,7 @@ class ModuleSkill(
             request = context.request,
             sessionId = context.request.sessionId,
             intent = intent,
-            confirmed = context.confirmed || context.params["_confirmed"] == "true",
+            confirmed = context.confirmed,
             cloudTarget = false,
             clientTool = context.clientTool,
         )
@@ -64,13 +64,14 @@ class ModuleSkill(
                 text = result.text.ifBlank { "Подтвердите действие на экране." },
                 displayText = result.displayText,
                 needsConfirmation = true,
+                modelText = result.modelText,
                 confirmationPrompt = result.confirmationPrompt ?: "Подтвердите действие на авторизованном клиенте.",
             )
         }
         if (!result.ok) {
             return SkillOutcome(errorText(result), displayText = result.displayText, data = result.data)
         }
-        return SkillOutcome(result.text, displayText = result.displayText, data = result.data)
+        return SkillOutcome(result.text, displayText = result.displayText, data = result.data, modelText = result.modelText)
     }
 
     private fun errorText(result: ToolCallResult): String = when (result.errorCode) {

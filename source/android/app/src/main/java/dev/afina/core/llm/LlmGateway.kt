@@ -914,7 +914,7 @@ class LlmGateway(
         ) else config
         checkBudget(effectiveConfig)
         val configuredFallback = if (allowFallback && (snapshot == null || snapshot.fallbackAllowed)) {
-            provider(config.fallbackProviderId)
+            provider(config.fallbackProviderId)?.takeIf { category != "agent" || it.supportsTools }
         } else null
         val primary = try {
             if (snapshot != null) resolveSnapshot(snapshot)
@@ -928,7 +928,8 @@ class LlmGateway(
             if (configuredFallback != null && configuredFallback.id != snapshot?.providerId) configuredFallback else throw e
         }
         val profileChars = (primary.maxContextTokens * 4).coerceAtLeast(1_000)
-        val trimmed = trimMessages(messages, minOf(maxChars, profileChars))
+        val limit = minOf(maxChars, profileChars)
+        val trimmed = if (category == "agent") trimAgentMessages(messages, limit) else trimMessages(messages, limit)
         val reasoningText = trimmed.lastOrNull { it.role == "user" }?.content.orEmpty()
         val reasoning = ReasoningPolicy.choose(
             reasoningText, category, reasoningModeOverride ?: config.reasoningMode, primary.reasoningEffort,
@@ -1636,4 +1637,33 @@ class LlmGateway(
 
         private fun estimate(messagesLength: Int): Int = messagesLength / 4
     }
+}
+
+/** Keep the instructions, current request and every tool_call_id together.
+ * Spend spare space on recent history only after reserving the active turn. */
+internal fun trimAgentMessages(messages: List<LlmMessage>, maxChars: Int): List<LlmMessage> {
+    val user = messages.indexOfLast { it.role == "user" }
+    if (user < 1 || messages.first().role != "system") throw LlmException("agent_context", "missing system or user")
+    val system = messages.first()
+    val current = messages[user]
+    val steps = messages.drop(user + 1)
+    var budget = maxChars - current.content.length
+    if (budget < 1) throw LlmException("agent_context", "request exceeds agent context")
+    val instructions = system.content.take(if (steps.isEmpty()) budget else maxOf(1, budget * 2 / 3))
+    budget -= instructions.length
+    val reduced = steps.asReversed().mapIndexed { index, step ->
+        val share = budget / (steps.size - index)
+        val text = step.content.take(share)
+        budget -= text.length
+        step.copy(content = text)
+    }.asReversed()
+    val history = mutableListOf<LlmMessage>()
+    for (i in user - 1 downTo 1) {
+        if (budget <= 0) break
+        val message = messages[i]
+        val text = message.content.take(budget)
+        history += message.copy(content = text)
+        budget -= text.length
+    }
+    return listOf(system.copy(content = instructions)) + history.asReversed() + current + reduced
 }
