@@ -19,7 +19,7 @@ class SmallTalkTextTest {
 
     @Test fun helpMentionsEverydayCapabilities() {
         val help = SmallTalkSkill.text("smalltalk.help", null).lowercase()
-        for (word in listOf("время", "напоминание", "покуп", "погод", "почт", "памят")) {
+        for (word in listOf("время", "календар", "погод", "почт", "памят", "модул")) {
             assertTrue(word, help.contains(word))
         }
     }

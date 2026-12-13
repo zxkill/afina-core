@@ -318,7 +318,15 @@ fun DashboardWidgets(
         AlertDialog(
             onDismissRequest = { actionPrompt = null },
             title = { Text(prompt.title) },
-            text = { Text(prompt.message) },
+            text = {
+                Column(
+                    Modifier
+                        .heightIn(max = 420.dp)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    Text(prompt.message)
+                }
+            },
             confirmButton = {
                 TextButton(onClick = {
                     actionPrompt = null
@@ -474,7 +482,12 @@ private fun WidgetCard(
                         color = accentColor(p.accent),
                     )
                 }
-                p.lines.take(if (size == WidgetSize.SMALL) 2 else 4).forEach { line ->
+                val lineLimit = when (size) {
+                    WidgetSize.SMALL -> 2
+                    WidgetSize.MEDIUM -> 4
+                    WidgetSize.LARGE -> 8
+                }
+                p.lines.take(lineLimit).forEach { line ->
                     Text(
                         line,
                         color = WMuted,

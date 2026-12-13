@@ -85,7 +85,7 @@ Bad PIN/lockout → 401.
 Headers: replay headers.
 
 ```json
-{"text":"добавь молоко в список покупок","sessionId":"sess_...","wantAudio":false,
+{"text":"который час","sessionId":"sess_...","wantAudio":false,
  "timezone":"Europe/Yekaterinburg","locale":"ru-RU"}
 ```
 
@@ -97,22 +97,22 @@ Response is a `CoreResult`:
 {
   "requestId":"...",
   "status":"OK",
-  "text":"Добавил «молоко» в личный список покупок.",
+  "text":"Сейчас 14:32.",
   "audioWavBase64":null,
-  "data":null,
+  "data":{"time":"14:32","timezone":"Europe/Yekaterinburg"},
   "requestedActions":[],
   "executedActions":[],
   "requiresConfirmation":false,
   "confirmationId":null,
   "error":null,
-  "metrics":{"route":2.1,"skill.shopping":1.6,"total":5.4,"routeConfidence":0.9},
+  "metrics":{"route":2.1,"skill.time":1.6,"total":5.4,"routeConfidence":0.9},
   "processingState":"done",
   "transcript":null,
   "identityStatus":null,
   "effectiveUserId":"alice",
   "authLevel":"USER",
-  "skillId":"shopping",
-  "route":"shopping_add",
+  "skillId":"time",
+  "route":"time.now",
   "sessionId":"sess_..."
 }
 ```
@@ -202,33 +202,13 @@ actually answered, including a fallback; attempts include latency and the error
 code (never prompts or keys). Stage names and statuses are documented in
 [SERVER_PANEL.md](SERVER_PANEL.md).
 
-### GET /v1/memory?space=personal|family|assistant  (user token)
+### Module data (memory, shopping, reminders, …)
 
-→ `{"space":"personal","records":[MemoryRecord...]}`. Personal records are always the token user's own. Family/assistant require a registered user. Guest → 403.
-
-### POST /v1/memory  (user token)
-
-```json
-{"space":"personal","type":"fact","content":"Аллергия на орехи","confidence":0.9,"expiresAt":null}
-```
-
-→ `MemoryRecord`. Replay headers required.
-
-### DELETE /v1/memory/{id}?space=personal  (user token)
-
-HIGH risk; requires a STRONG token for personal deletion (or confirmation). Returns `{"deleted":true}`.
-
-### GET /v1/memory/export  (user token)
-
-Returns the user's personal facts, personal shopping, reminders and conversations as JSON. No other user's data.
-
-### GET /v1/shopping?scope=personal|family  (user token)
-
-→ `{"scope":"personal","items":[{"id":"...","name":"...","quantity":null,"done":false}]}`.
-
-### GET /v1/reminders  (user token)
-
-→ `[{"taskId":"...","text":"...","dueAt":...,"status":"scheduled"}]`.
+Domains live in modules. The core does not expose fixed `/v1/memory`,
+`/v1/shopping` or `/v1/reminders` routes. Use the installed module tools through
+`GET /v1/tools` and `POST /v1/tools/execute`; tool ids look like
+`memory:memory_search` or `shopping:shopping_list`. Module data stays in the
+module's own storage and is not visible to other users.
 
 ## TTS gateway (CORE-002.4)
 
