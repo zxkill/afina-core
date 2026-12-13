@@ -147,7 +147,8 @@ class RequestOrchestrator(
         val pre = prePermission(req, effective, routed)
         if (pre != null && !pre.allowed && !(pre.requiresConfirmation && req.local)) {
             if (pre.requiresConfirmation && effective.first != null) {
-                return confirmation(req, effective, routed, permissionPrompt(routed, pre.reason), trace)
+                val prompt = permissionPrompt(routed, pre.reason)
+                return confirmation(req, effective, routed, prompt, prompt, trace)
             }
             metrics.inc("security.denied")
             store.audit(requestId, request.deviceId, effective.first, "intent", routed.intent, "DENIED", pre.reason)
@@ -233,7 +234,8 @@ class RequestOrchestrator(
         if (outcome.needsConfirmation) {
             val userId = effective.first ?: return denied(req, "user_required", "Для подтверждения нужен распознанный пользователь.", trace)
             val prompt = outcome.confirmationPrompt ?: "Подтвердите действие на авторизованном клиенте."
-            return confirmation(req, effective, routed, prompt, trace, outcome.agentState)
+            val speech = outcome.text.ifBlank { "Подтвердите действие на экране." }
+            return confirmation(req, effective, routed, prompt, speech, trace, outcome.agentState)
         }
         val route = when {
             routed.reason == "timer_duration_required" -> routed.reason
@@ -306,7 +308,8 @@ class RequestOrchestrator(
             }
             if (outcome.needsConfirmation) {
                 return confirmation(request, effective, routed,
-                    outcome.confirmationPrompt ?: "Требуется ещё одно подтверждение.", trace, outcome.state)
+                    outcome.confirmationPrompt ?: "Требуется ещё одно подтверждение.",
+                    outcome.text.ifBlank { "Подтвердите действие на экране." }, trace, outcome.state)
             }
             store.audit(pending.requestId, pending.deviceId, principal.userId, "confirmation", confirmationId,
                 if (approve) "APPROVED" else "REJECTED", "agent")
@@ -504,6 +507,7 @@ class RequestOrchestrator(
         return base(request, effective).copy(
             status = CoreStatus.OK,
             text = outcome.text,
+            displayText = outcome.displayText,
             audioWavBase64 = audio,
             data = outcome.data,
             requestedActions = outcome.requestedActions,
@@ -520,6 +524,7 @@ class RequestOrchestrator(
         effective: Pair<String?, AuthLevel>,
         routed: RoutedIntent,
         prompt: String,
+        speech: String,
         trace: TraceTimer,
         agentState: dev.afina.core.agent.AgentTaskState? = null,
     ): CoreResult {
@@ -538,7 +543,8 @@ class RequestOrchestrator(
         metrics.inc("confirmation.created")
         return base(request, effective).copy(
             status = CoreStatus.NEEDS_CONFIRMATION,
-            text = prompt,
+            text = speech,
+            confirmationPrompt = prompt,
             requiresConfirmation = true,
             confirmationId = id,
             route = routed.intent,

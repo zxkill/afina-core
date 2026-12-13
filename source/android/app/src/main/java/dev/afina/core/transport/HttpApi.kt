@@ -470,7 +470,7 @@ fun Application.apiModule(runtime: AssistantRuntime) {
                             emit("stage", mapOf("name" to "confirmation", "label" to "Ожидаю подтверждения"))
                             emit("confirmation_required", mapOf(
                                 "confirmationId" to result.confirmationId,
-                                "prompt" to result.text,
+                                "prompt" to (result.confirmationPrompt ?: result.text),
                             ))
                         }
                         val usage = runtime.llm.usageFor(headerRequestId)
@@ -508,6 +508,7 @@ fun Application.apiModule(runtime: AssistantRuntime) {
                         ))
                         emit("response_completed", mapOf(
                             "text" to result.text,
+                            "displayText" to result.displayText,
                             "status" to result.status.name,
                             "route" to result.route,
                             "confirmationId" to result.confirmationId,

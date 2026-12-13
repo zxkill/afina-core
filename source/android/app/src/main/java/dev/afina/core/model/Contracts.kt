@@ -106,12 +106,16 @@ data class CoreResult(
     val requestId: String,
     val status: CoreStatus,
     val text: String? = null,
+    /** Long text for the screen; the voice reads [text]. */
+    val displayText: String? = null,
     val audioWavBase64: String? = null,
     val data: JsonElement? = null,
     val requestedActions: List<RequestedAction> = emptyList(),
     val executedActions: List<ExecutedAction> = emptyList(),
     val requiresConfirmation: Boolean = false,
     val confirmationId: String? = null,
+    /** Detailed text for the confirmation dialog (the voice reads [text]). */
+    val confirmationPrompt: String? = null,
     val error: CoreError? = null,
     val metrics: Map<String, Double> = emptyMap(),
     val processingState: String = "done",
@@ -194,6 +198,8 @@ data class SkillContext(
 
 data class SkillOutcome(
     val text: String,
+    /** Long text for the chat; [text] stays the short spoken phrase. */
+    val displayText: String? = null,
     val data: JsonElement? = null,
     val requestedActions: List<RequestedAction> = emptyList(),
     val executedActions: List<ExecutedAction> = emptyList(),

@@ -44,6 +44,8 @@ data class ToolCallResult(
     val ok: Boolean,
     val text: String,
     val data: JsonElement? = null,
+    /** Long text for the chat; [text] stays the short spoken phrase. */
+    val displayText: String? = null,
     val errorCode: String? = null,
     val needsConfirmation: Boolean = false,
     val confirmationPrompt: String? = null,

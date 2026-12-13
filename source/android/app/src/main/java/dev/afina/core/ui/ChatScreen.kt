@@ -5,7 +5,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PlayArrow
@@ -24,6 +26,8 @@ import dev.afina.core.app.LocalApi
 import dev.afina.core.i18n.AppLanguage
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import java.util.Base64
 import java.util.concurrent.LinkedBlockingQueue
@@ -152,13 +156,17 @@ fun ChatScreen(
                             }
                         }
                         "response_completed" -> {
-                            val finalText = ev["text"]?.jsonPrimitive?.content.orEmpty()
-                            val sid = ev["sessionId"]?.jsonPrimitive?.content
+                            val finalText = ev["text"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                            val displayText = (ev["displayText"] as? JsonPrimitive)?.contentOrNull
+                            val sid = ev["sessionId"]?.jsonPrimitive?.contentOrNull
                             withContext(Dispatchers.Main) {
-                                if (lastStreamIndex in messages.indices && finalText.isNotBlank()) {
-                                    // The final result is authoritative; an agent may
-                                    // have streamed a short preamble before a tool call.
-                                    messages[lastStreamIndex] = ChatMessage(false, finalText)
+                                if (lastStreamIndex in messages.indices) {
+                                    val shown = displayText?.takeIf { it.isNotBlank() } ?: finalText
+                                    if (shown.isNotBlank()) {
+                                        // The final result is authoritative; an agent may
+                                        // have streamed a short preamble before a tool call.
+                                        messages[lastStreamIndex] = ChatMessage(false, shown)
+                                    }
                                 }
                                 if (!sid.isNullOrBlank()) {
                                     sessionId.value = sid
@@ -314,7 +322,11 @@ fun ChatScreen(
         AlertDialog(
             onDismissRequest = { pending = null },
             title = { Text("Подтвердите действие") },
-            text = { Text(p.prompt) },
+            text = {
+                Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                    Text(p.prompt)
+                }
+            },
             confirmButton = {
                 TextButton(onClick = {
                     pending = null

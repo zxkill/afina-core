@@ -61,15 +61,16 @@ class ModuleSkill(
         )
         if (result.needsConfirmation) {
             return SkillOutcome(
-                text = "",
+                text = result.text.ifBlank { "Подтвердите действие на экране." },
+                displayText = result.displayText,
                 needsConfirmation = true,
                 confirmationPrompt = result.confirmationPrompt ?: "Подтвердите действие на авторизованном клиенте.",
             )
         }
         if (!result.ok) {
-            return SkillOutcome(errorText(result), data = result.data)
+            return SkillOutcome(errorText(result), displayText = result.displayText, data = result.data)
         }
-        return SkillOutcome(result.text, data = result.data)
+        return SkillOutcome(result.text, displayText = result.displayText, data = result.data)
     }
 
     private fun errorText(result: ToolCallResult): String = when (result.errorCode) {
