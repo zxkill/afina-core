@@ -71,7 +71,7 @@ class IntegrationToolAdapter(
         if (result.needsConfirmation) {
             return ToolResult(
                 success = false,
-                detail = "confirmation_required",
+                detail = result.text,
                 needsConfirmation = true,
                 confirmationPrompt = result.confirmationPrompt,
             )

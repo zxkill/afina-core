@@ -266,7 +266,7 @@ class AgentRuntime(
                     resultChars = resultChars,
                 )
                 return AgentOutcome(
-                    text = pending.prompt,
+                    text = pending.speech.ifBlank { pending.prompt },
                     executedActions = executed, iterations = iterations, toolCalls = toolCallsTotal,
                     needsConfirmation = true, confirmationPrompt = pending.prompt, state = state,
                 )
@@ -339,7 +339,7 @@ class AgentRuntime(
         }
     }
 
-    private data class PendingTool(val call: LlmToolCall, val toolId: String, val prompt: String)
+    private data class PendingTool(val call: LlmToolCall, val toolId: String, val prompt: String, val speech: String)
 
     private data class CallBatch(
         val executed: List<ExecutedAction>,
@@ -442,7 +442,7 @@ class AgentRuntime(
         if (result.needsConfirmation || result.detail.startsWith("confirmation_required")) {
             val prompt = result.confirmationPrompt ?: "Подтвердите действие на авторизованном клиенте."
             return OneResult(call, "confirmation_required", result.executed,
-                PendingTool(call, tool.metadata.id, prompt))
+                PendingTool(call, tool.metadata.id, prompt, result.detail))
         }
         val detail = cloudSafe(tool.metadata.id, if (result.success) result.detail else "ERROR: ${result.detail}",
             baseContext)
