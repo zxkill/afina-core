@@ -1026,7 +1026,10 @@ fun CapabilitiesScreen(
 
     suspend fun reload() {
         coroutineScope {
-            val o = async { api.serverOverview() }
+            // The server overview needs an admin/strong session while the module
+            // list only needs the user session. Load them independently so an
+            // expired step-up does not hide integrations and their settings.
+            val o = async { runCatching { api.serverOverview() }.getOrNull() }
             val i = async { api.integrations() }
             overview = o.await()
             integrations = i.await()
