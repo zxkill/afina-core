@@ -53,7 +53,9 @@
    `dev.afina.modules.notes`.
 3. Создай `manifest.json`, `src/main/kotlin/.../EntryPoint.kt` и реализацию
    `BuiltinModule`.
-4. Опиши инструменты, `intents` и `triggers` в манифесте.
+4. Опиши инструменты, `intents` и `triggers` в манифесте. Перед этим прочитай
+   раздел 8: инструменты проектируются под агента и ежедневные сценарии, а не
+   под набор специальных фраз.
 5. Собери ядро (нужен SDK-jar), затем DEX модуля.
 6. Подпиши пакет `scripts/package_module.py`.
 7. Опубликуй GitHub Release и обнови `afina-core/modules/registry.json`.
