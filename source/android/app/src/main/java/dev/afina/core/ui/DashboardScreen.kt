@@ -247,7 +247,7 @@ fun DashboardScreen(
             }
         }
     }
-    if (serverState.stage == ServerStage.CONFIRM && serverState.confirmationId.isNotBlank()) {
+    if (serverState.confirmationId.isNotBlank() && !serverState.locked) {
         val confirmationId = serverState.confirmationId
         AlertDialog(
             onDismissRequest = {},

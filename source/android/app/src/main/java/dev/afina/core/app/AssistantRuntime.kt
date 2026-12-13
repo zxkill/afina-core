@@ -125,23 +125,16 @@ class AssistantRuntime(val context: Context) {
             if (confirmationId != null) s = s.copy(confirmationId = confirmationId)
             if (confirmationPrompt != null) s = s.copy(confirmationPrompt = confirmationPrompt.take(8000))
             when (stage) {
-                ServerStage.IDLE -> s = s.copy(
-                    activeTool = "", errorCode = "", micLevel = 0f, ttsLevel = 0f,
-                    confirmationId = "", confirmationPrompt = "",
-                )
+                ServerStage.IDLE -> s = s.copy(activeTool = "", errorCode = "", micLevel = 0f, ttsLevel = 0f)
                 ServerStage.WAKE, ServerStage.LISTENING -> s = s.copy(activeTool = "", errorCode = "")
-                ServerStage.THINKING -> s = s.copy(activeTool = "", errorCode = "")
+                ServerStage.THINKING -> s = s.copy(
+                    activeTool = "", errorCode = "", confirmationId = "", confirmationPrompt = "",
+                )
                 ServerStage.TOOL -> s = s.copy(errorCode = "")
                 ServerStage.SPEAKING -> s = s.copy(activeTool = "", errorCode = "", micLevel = 0f)
                 ServerStage.CONFIRM -> s = s.copy(activeTool = "", errorCode = "", micLevel = 0f)
-                ServerStage.ERROR -> s = s.copy(
-                    activeTool = "", micLevel = 0f, ttsLevel = 0f,
-                    confirmationId = "", confirmationPrompt = "",
-                )
-                ServerStage.CANCELLED -> s = s.copy(
-                    activeTool = "", micLevel = 0f, ttsLevel = 0f,
-                    confirmationId = "", confirmationPrompt = "",
-                )
+                ServerStage.ERROR -> s = s.copy(activeTool = "", micLevel = 0f, ttsLevel = 0f)
+                ServerStage.CANCELLED -> s = s.copy(activeTool = "", micLevel = 0f, ttsLevel = 0f)
                 null -> Unit
             }
             s
