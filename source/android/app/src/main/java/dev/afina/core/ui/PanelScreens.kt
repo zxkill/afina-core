@@ -1405,7 +1405,9 @@ private fun IntegrationSettingsForm(
     onSaved: () -> Unit,
     message: (String) -> Unit,
 ) {
-    val props = (module.settingsSchema as? JsonObject)?.get("properties") as? JsonObject
+    val schema = module.settingsSchema as? JsonObject
+    val props = schema?.get("properties") as? JsonObject
+    val schemaDescription = schema?.panelString("description").orEmpty()
     if (props == null || props.isEmpty()) {
         Text("У модуля нет пользовательских настроек",
             style = MaterialTheme.typography.bodySmall,
@@ -1435,62 +1437,79 @@ private fun IntegrationSettingsForm(
 
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("Настройки", style = MaterialTheme.typography.titleSmall)
+        if (schemaDescription.isNotBlank()) {
+            Text(
+                schemaDescription,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         props.forEach { (name, element) ->
             val spec = element as? JsonObject ?: return@forEach
             val title = spec.panelString("title").ifBlank { name }
+            val description = spec.panelString("description")
             val format = spec.panelString("format")
             val type = spec.panelString("type")
             val enumValues = (spec["enum"] as? JsonArray)?.mapNotNull { it.jsonPrimitive.contentOrNull }.orEmpty()
-            when {
-                format == "password" -> {
-                    OutlinedTextField(
-                        value = secrets[name].orEmpty(),
-                        onValueChange = { secrets[name] = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        label = { Text(title) },
-                        placeholder = {
-                            Text(if (name in module.secretFields) "сохранён — введите новый, чтобы заменить" else "не задан")
-                        },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                    )
-                }
-                type == "boolean" -> {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                        Switch(
-                            checked = bools[name] ?: false,
-                            onCheckedChange = { bools[name] = it },
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                when {
+                    format == "password" -> {
+                        OutlinedTextField(
+                            value = secrets[name].orEmpty(),
+                            onValueChange = { secrets[name] = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text(title) },
+                            placeholder = {
+                                Text(if (name in module.secretFields) "сохранён — введите новый, чтобы заменить" else "не задан")
+                            },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
                         )
                     }
-                }
-                enumValues.isNotEmpty() -> {
-                    Text(title, style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Row(Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        enumValues.forEach { option ->
-                            FilterChip(
-                                selected = values[name] == option,
-                                onClick = { values[name] = option },
-                                label = { Text(option) },
+                    type == "boolean" -> {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                            Switch(
+                                checked = bools[name] ?: false,
+                                onCheckedChange = { bools[name] = it },
                             )
                         }
                     }
+                    enumValues.isNotEmpty() -> {
+                        Text(title, style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Row(Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            enumValues.forEach { option ->
+                                FilterChip(
+                                    selected = values[name] == option,
+                                    onClick = { values[name] = option },
+                                    label = { Text(option) },
+                                )
+                            }
+                        }
+                    }
+                    else -> {
+                        OutlinedTextField(
+                            value = values[name].orEmpty(),
+                            onValueChange = { values[name] = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text(title) },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = when (type) {
+                                    "integer", "number" -> KeyboardType.Number
+                                    else -> KeyboardType.Text
+                                },
+                            ),
+                        )
+                    }
                 }
-                else -> {
-                    OutlinedTextField(
-                        value = values[name].orEmpty(),
-                        onValueChange = { values[name] = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        label = { Text(title) },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = when (type) {
-                                "integer", "number" -> KeyboardType.Number
-                                else -> KeyboardType.Text
-                            },
-                        ),
+                if (description.isNotBlank()) {
+                    Text(
+                        description,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }

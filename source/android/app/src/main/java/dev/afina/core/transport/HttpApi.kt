@@ -1,6 +1,7 @@
 package dev.afina.core.transport
 
 import dev.afina.core.app.AssistantRuntime
+import dev.afina.core.integrations.DEFAULT_LOOPBACK_PORT
 import dev.afina.core.memory.*
 import dev.afina.core.model.*
 import dev.afina.core.observability.MetricsRegistry
@@ -42,11 +43,11 @@ class ApiServer(private val runtime: AssistantRuntime) {
         private set
 
     fun start() {
-        val server = embeddedServer(CIO, host = "127.0.0.1", port = 8091) {
+        val server = embeddedServer(CIO, host = "127.0.0.1", port = DEFAULT_LOOPBACK_PORT) {
             apiModule(runtime)
         }.start(wait = false)
         try {
-            val p = dev.afina.core.TlsProxy(runtime.context, listenPort = 8443, upstreamPort = 8091).apply { start() }
+            val p = dev.afina.core.TlsProxy(runtime.context, listenPort = 8443, upstreamPort = DEFAULT_LOOPBACK_PORT).apply { start() }
             engine = server
             proxy = p
             boundAddress = p.boundAddress
@@ -91,7 +92,7 @@ fun Application.apiModule(runtime: AssistantRuntime) {
                 uptimeS = (System.currentTimeMillis() - runtime.startedAt) / 1000,
                 speechReady = runtime.speech.isReady(),
                 database = runtime.store.integrityCheck(),
-                tlsPort = 8443, httpLoopbackPort = 8091,
+                tlsPort = 8443, httpLoopbackPort = DEFAULT_LOOPBACK_PORT,
                 apiVersion = runtime.apiVersion,
                 serverId = runtime.tlsFingerprint,
             ))
@@ -1079,7 +1080,7 @@ fun Application.apiModule(runtime: AssistantRuntime) {
                 }
                 val base = runtime.store.getSetting("public_base_url")
                     ?.takeIf { it.isNotBlank() }
-                val result = runtime.oauth.start(userId, module.manifest, base.orEmpty().trimEnd('/'))
+                val result = runtime.oauth.start(userId, module.manifest, base.orEmpty().trimEnd('/'), DEFAULT_LOOPBACK_PORT)
                 val error = result["error"]?.jsonPrimitive?.contentOrNull
                 if (!error.isNullOrBlank()) {
                     throw ApiException(HttpStatusCode.BadRequest, error,

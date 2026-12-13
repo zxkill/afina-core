@@ -60,6 +60,7 @@ class OAuthService internal constructor(
         userId: String,
         manifest: ModuleManifest,
         publicBaseUrl: String,
+        loopbackPort: Int = DEFAULT_LOOPBACK_PORT,
     ): JsonObject {
         val auth = manifest.auth as? JsonObject
             ?: return error("oauth_not_configured", "Модуль не поддерживает OAuth.")
@@ -76,12 +77,17 @@ class OAuthService internal constructor(
         val clientSecret = settings.string("clientSecret")
             ?: secrets(userId, manifest.id).string("clientSecret")
             ?: auth.string("clientSecret").orEmpty()
-        val redirect = settings.string("redirectUri")
-            ?: auth.string("redirectUri")
-            ?: "$publicBaseUrl/v1/oauth/callback/${manifest.id}"
-        if (!redirect.startsWith("https://")) {
-            return error("oauth_not_configured", "Укажите публичный HTTPS Redirect URI в настройках модуля.")
-        }
+        val redirect = resolveOAuthRedirect(
+            settings = settings,
+            auth = auth,
+            moduleId = manifest.id,
+            publicBaseUrl = publicBaseUrl,
+            loopbackPort = loopbackPort,
+        ) ?: return error(
+            "oauth_not_configured",
+            "Redirect URI должен быть HTTPS или локальным " +
+                "http://127.0.0.1:$loopbackPort/v1/oauth/callback/${manifest.id}.",
+        )
         val authorizationUrl = auth.string("authorizationUrl")
             ?: return error("oauth_not_configured", "Не задан authorization URL.")
         val tokenUrl = auth.string("tokenUrl")
@@ -254,9 +260,6 @@ class OAuthService internal constructor(
         }
     }
 
-    private fun JsonObject.string(name: String): String? =
-        (this[name] as? JsonPrimitive)?.contentOrNull
-
     private fun randomToken(bytes: Int): String {
         val data = ByteArray(bytes)
         rng.nextBytes(data)
@@ -276,6 +279,44 @@ class OAuthService internal constructor(
         put("message", message)
     }
 }
+
+/** Loopback HTTP listener owned by the core; the browser returns the OAuth code here. */
+internal const val DEFAULT_LOOPBACK_PORT = 8091
+
+/**
+ * Native-first redirect: an explicit setting or a published HTTPS base wins.
+ * Without either, the provider returns the code to the phone's own loopback
+ * listener (RFC 8252), so Gmail works without a public server, port forwarding
+ * or a registered redirect URI. public_base_url keeps working for owners who
+ * publish the core behind a reverse proxy.
+ */
+internal fun resolveOAuthRedirect(
+    settings: JsonObject,
+    auth: JsonObject,
+    moduleId: String,
+    publicBaseUrl: String,
+    loopbackPort: Int,
+): String? {
+    val explicit = settings.string("redirectUri")?.trim()
+        ?: auth.string("redirectUri")?.trim()
+    val base = publicBaseUrl.trim().trimEnd('/')
+    val candidate = explicit?.takeIf { it.isNotEmpty() }
+        ?: base.takeIf { it.startsWith("https://") }?.let { "$it/v1/oauth/callback/$moduleId" }
+        ?: "http://127.0.0.1:$loopbackPort/v1/oauth/callback/$moduleId"
+    return candidate.takeIf(::isAllowedRedirectUri)
+}
+
+/** HTTPS is allowed anywhere; plain HTTP only on the phone's own loopback. */
+internal fun isAllowedRedirectUri(uri: String): Boolean {
+    if (uri.startsWith("https://")) return true
+    val parsed = runCatching { java.net.URI(uri) }.getOrNull() ?: return false
+    return parsed.scheme.equals("http", ignoreCase = true) &&
+        parsed.host in setOf("127.0.0.1", "localhost") &&
+        parsed.port in 1..65535
+}
+
+private fun JsonObject.string(name: String): String? =
+    (this[name] as? JsonPrimitive)?.contentOrNull
 
 /**
  * Process-wide view of registered modules for OAuth callback lookups without

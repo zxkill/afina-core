@@ -438,6 +438,8 @@ host.events.publish("NotesUpdated", mapOf("count" to "3"), persistent = false)
 ```
 
 - Панель строит форму по `properties`; у каждого свойства должен быть `title`.
+  Необязательное `description` показывается под полем как подсказка, а
+  `description` на верхнем уровне схемы — под заголовком «Настройки».
 - Поля с `"format": "password"` сохраняются как секреты (шифруются) и приходят
   в `context.secrets`, а не в `context.settings`.
 - Никогда не храни секреты в `manifest.json`, коде, логах или Git.
@@ -458,7 +460,15 @@ host.events.publish("NotesUpdated", mapOf("count" to "3"), persistent = false)
 
 - `clientId`, `clientSecret`, `redirectUri` задаются в настройках модуля
   (секрет — `format: password`) или в `auth` для несекретных значений.
-- Ядро принимает callback на `/v1/oauth/callback/{moduleId}`.
+- Ядро принимает callback на `/v1/oauth/callback/{moduleId}` и по умолчанию
+  возвращает браузер на локальный `http://127.0.0.1:8091/...`: это loopback-
+  редирект по RFC 8252, публичный сервер и проброс портов не нужны. Для
+  мобильного сценария используйте OAuth-клиент провайдера типа **Desktop app**
+  (Google) — он разрешает loopback и не требует регистрировать redirect URI.
+- Явный `settings.redirectUri` или `auth.redirectUri` перекрывает значение по
+  умолчанию. Разрешён HTTPS на любом хосте и HTTP только на `127.0.0.1` или
+  `localhost`. Публичный адрес (`public_base_url` в ядре) нужен лишь владельцам
+  reverse proxy с настоящим сертификатом.
 - В коде:
 
 ```kotlin
