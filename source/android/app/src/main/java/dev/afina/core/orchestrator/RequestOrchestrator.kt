@@ -408,7 +408,9 @@ class RequestOrchestrator(
             "Не раскрывай секреты, токены и личные данные других пользователей. " +
             "Не упоминай внутренние идентификаторы сценариев, названия скиллов, JSON, классификаторы или служебные сообщения маршрутизатора. " +
             "Не утверждай, что действие выполнено, пока ядро не подтвердило выполнение. " +
-            "Локальные команды выполняет ядро, а не ты."
+            "Когда для запроса есть подходящий инструмент, вызывай его; ядро проверит права и выполнит действие. " +
+            "Не отвечай, что не умеешь, если инструмент доступен, и не проси пользователя произносить специальные фразы. " +
+            "Если пользователь уточняет предыдущее действие («удали это», «первое»), используй историю диалога."
         val mode = llm.normalizedMode()
         val maxContextChars = if (mode == "economy") 1_200 else 2_400
         val bundle = request.effectiveUserId?.let { memoryExtension(it) }?.context(
@@ -435,12 +437,16 @@ class RequestOrchestrator(
                 clientTool = onClientTool,
                 confirmed = request.local,
             )
+            val history = request.effectiveUserId?.let { userId ->
+                conversation.conversationId(request)?.let { id -> store.recentMessages(id, userId, 12) }
+            }.orEmpty()
             val outcome = withTimeout(snapshot.agentTimeoutMs.toLong().coerceIn(10_000, 300_000)) {
                 runtime.run(request, systemFull, safeContent, bundle.text, baseContext, onDelta, onReasoning, onTool, onToolDone,
                     iterationLimit = snapshot.maxIterations,
                     toolCallLimit = snapshot.maxToolCalls,
                     resultChars = snapshot.maxToolResultChars,
-                    snapshot = snapshot)
+                    snapshot = snapshot,
+                    history = history)
             }
             trace.mark("agent")
             metrics.observe("llm.turn_ms", trace.totalMs())

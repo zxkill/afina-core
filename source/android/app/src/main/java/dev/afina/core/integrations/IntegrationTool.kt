@@ -76,7 +76,7 @@ class IntegrationToolAdapter(
                 confirmationPrompt = result.confirmationPrompt,
             )
         }
-        return ToolResult(result.ok, result.text)
+        return ToolResult(result.ok, result.modelText ?: result.text)
     }
 
     private fun parametersOf(schema: kotlinx.serialization.json.JsonElement?): List<SkillParameter> {

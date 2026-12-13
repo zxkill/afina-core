@@ -528,7 +528,14 @@ class WakeController internal constructor(
         val ownerId = runtime.currentUser()?.userId ?: runtime.adminUser()?.userId
         val userId = ownerId ?: if (identity.status == IdentityStatus.RECOGNIZED) identity.userId else null
         val authLevel = if (ownerId != null) AuthLevel.USER else AuthLevel.DEVICE
-        val session = runtime.store.createSession(principal.deviceId, userId, identity.status, authLevel)
+        // Keep one conversation for the phone: a voice follow-up like «удали это»
+        // must see the previous turns, not start from a fresh session.
+        val existingSession = runtime.tokens.get("session_id")
+            ?.let { runtime.store.getSession(it, principal.deviceId) }
+            ?.takeIf { it.userId == null || it.userId == userId }
+        val session = existingSession ?: runtime.store
+            .createSession(principal.deviceId, userId, identity.status, authLevel)
+            .also { runtime.tokens.put("session_id", it.sessionId) }
         val requestId = UUID.randomUUID().toString()
         runtime.traces.begin(
             requestId, userId ?: principal.userId, principal.deviceId, session.sessionId,
