@@ -183,35 +183,35 @@ class LocalApi(private val runtime: AssistantRuntime) {
     }
 
     suspend fun integrations(): List<IntegrationDto> = withContext(Dispatchers.IO) {
-        getJson<IntegrationsResponse>("/v1/integrations", adminToken()).modules
+        getJson<IntegrationsResponse>("/v1/integrations", userToken()).modules
     }
 
     suspend fun integrationHealth(id: String): IntegrationHealthDto = withContext(Dispatchers.IO) {
-        postJson("/v1/integrations/$id/health", emptyMap<String, String>(), adminToken(), replay = true)
+        postJson("/v1/integrations/$id/health", emptyMap<String, String>(), userToken(), replay = true)
     }
 
     suspend fun moduleCatalog(): CatalogResponse = withContext(Dispatchers.IO) {
-        getJson("/v1/integrations/catalog", adminToken())
+        getJson("/v1/integrations/catalog", userToken())
     }
 
     suspend fun installCatalogModule(id: String): InstallResponse = withContext(Dispatchers.IO) {
-        postJson("/v1/integrations/catalog/$id/install", emptyMap<String, String>(), adminToken(), replay = true)
+        postJson("/v1/integrations/catalog/$id/install", emptyMap<String, String>(), userToken(), replay = true)
     }
 
     suspend fun setIntegrationEnabled(id: String, enabled: Boolean): IntegrationDto = withContext(Dispatchers.IO) {
-        patchJson("/v1/integrations/$id", IntegrationPatchRequest(enabled = enabled), adminToken(), replay = true)
+        patchJson("/v1/integrations/$id", IntegrationPatchRequest(enabled = enabled), userToken(), replay = true)
     }
 
     suspend fun updateIntegrationSettings(id: String, settings: JsonObject): IntegrationDto = withContext(Dispatchers.IO) {
-        patchJson("/v1/integrations/$id", IntegrationPatchRequest(settings = settings), adminToken(), replay = true)
+        patchJson("/v1/integrations/$id", IntegrationPatchRequest(settings = settings), userToken(), replay = true)
     }
 
     suspend fun integrationOAuthStart(id: String): JsonObject = withContext(Dispatchers.IO) {
-        getJson("/v1/integrations/$id/oauth/start", adminToken())
+        getJson("/v1/integrations/$id/oauth/start", userToken())
     }
 
     suspend fun deleteIntegration(id: String): JsonObject = withContext(Dispatchers.IO) {
-        val conn = open("DELETE", "/v1/integrations/$id", adminToken(), true)
+        val conn = open("DELETE", "/v1/integrations/$id", userToken(), true)
         finish(conn)
     }
 
@@ -436,6 +436,9 @@ class LocalApi(private val runtime: AssistantRuntime) {
     fun clearStrongToken() {
         runtime.tokens.remove("strong_token")
     }
+
+    private fun userToken(): String = runtime.userToken()
+        ?: throw ApiCallException(0, "login_required", "Требуется вход в аккаунт")
 
     fun adminToken(): String = strongToken() ?: runtime.userToken()
         ?: throw ApiCallException(0, "login_required", "Требуется вход администратора")
