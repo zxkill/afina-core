@@ -74,12 +74,12 @@
       "sha256": "16ec44fd09a5dcbb648f182d4ff4e8ebc6b5d3a2a394650e7c0d8b93da6d4ec5",
       "signature": "38rux/YRnAyM9V2s7/vFKGpGqyukvREP/bvAnG0iyInolajK5rGg6GjKFpZYPoY7wP1nRNrDR/OJTFYYciNZDw==",
       "executable": {
-        "version": "0.5.1",
+        "version": "0.5.2",
         "minServerVersion": "0.7.10",
-        "manifestUrl": "https://github.com/zxkill/afina-module-email/releases/download/v0.5.1/manifest.json",
-        "packageUrl": "https://github.com/zxkill/afina-module-email/releases/download/v0.5.1/module.zip",
-        "sha256": "84fa6974adebeeb4a793b3d0be28d794d1bb2daaefee0dd98684561b5d3d0616",
-        "signature": "TtVzOHWiZmmsJWVNSwq6+8ggkaO/rx+cNnKvxtlT45H1e90YEtHuO6sdb923JCYdQlSIwLObcuDpC5u2lwKPDQ=="
+        "manifestUrl": "https://github.com/zxkill/afina-module-email/releases/download/v0.5.2/manifest.json",
+        "packageUrl": "https://github.com/zxkill/afina-module-email/releases/download/v0.5.2/module.zip",
+        "sha256": "9cf8c09208c7193abe19db2b8a29ab2e4d0944342eaff61eed617f05a50af246",
+        "signature": "FpeSOkBlQb60IUe36h+1yiSlXUYTXhwEhmqpXX4T2sxaFobjFr65y/yHEBTsHuqiGpqnvyTpQKmpg4pX78qgDw=="
       }
     },
     {

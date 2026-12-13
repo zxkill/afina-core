@@ -52,6 +52,32 @@ data class ToolCallResult(
     val needsConfirmation: Boolean = false,
     val confirmationPrompt: String? = null,
 ) {
+    /**
+     * Binary compatibility for modules built against SDK v1 before 0.7.5.
+     * Hidden from Kotlin sources; the JVM constructor stays for old DEX files.
+     */
+    @Deprecated("Binary compatibility", level = DeprecationLevel.HIDDEN)
+    constructor(
+        ok: Boolean,
+        text: String,
+        data: JsonElement? = null,
+        errorCode: String? = null,
+        needsConfirmation: Boolean = false,
+        confirmationPrompt: String? = null,
+    ) : this(ok, text, data, null, null, errorCode, needsConfirmation, confirmationPrompt)
+
+    /** Binary compatibility for modules built before 0.7.10 (with displayText). */
+    @Deprecated("Binary compatibility", level = DeprecationLevel.HIDDEN)
+    constructor(
+        ok: Boolean,
+        text: String,
+        data: JsonElement? = null,
+        displayText: String? = null,
+        errorCode: String? = null,
+        needsConfirmation: Boolean = false,
+        confirmationPrompt: String? = null,
+    ) : this(ok, text, data, displayText, null, errorCode, needsConfirmation, confirmationPrompt)
+
     companion object {
         fun failure(code: String, text: String) = ToolCallResult(false, text, errorCode = code)
         fun confirmation(prompt: String) =
