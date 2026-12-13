@@ -490,6 +490,39 @@ class WakeController internal constructor(
         if (settings.getBool("wake_flash_screen")) runtime.requestDisplayWake()
         val principal = runtime.localPrincipalForWake()
             ?: error("local device token is missing")
+        // A pending action from the previous turn owns the next short answer:
+        // "да/подтверждаю/удаляй" must confirm it, not start a new LLM request.
+        val pendingConfirm = runtime.serverState.value
+        if (pendingConfirm.stage == ServerStage.CONFIRM && pendingConfirm.confirmationId.isNotBlank()) {
+            val normalized = text.lowercase().trim().trimEnd('.', '!', '?', ',', '…')
+            val cancel = normalized in setOf("отмена", "отмени", "нет", "не надо", "оставь", "не удаляй")
+            val approve = normalized in setOf(
+                "да", "давай", "подтверждаю", "подтверди", "удаляй", "удали", "убирай", "ок", "хорошо", "конечно",
+            )
+            if (approve || cancel) {
+                // The confirmation belongs to the signed-in owner; the wake
+                // principal is the device token, which cannot consume it.
+                val confirmPrincipal = runtime.currentPrincipal() ?: principal
+                val result = runtime.orchestrator.confirm(pendingConfirm.confirmationId, confirmPrincipal, approve)
+                val answerText = result.text.orEmpty()
+                runtime.updateServerState(
+                    stage = ServerStage.SPEAKING, reply = answerText, clearConfirmation = true,
+                )
+                setState(WakeState.SPEAKING)
+                if (answerText.isNotBlank()) {
+                    try {
+                        val wav = runtime.speech.synthesize(answerText)
+                        playWavBytes(wav, 1f) { level -> runtime.updateServerState(ttsLevel = level) }
+                    } catch (_: Throwable) {
+                    }
+                }
+                runtime.updateServerState(
+                    stage = ServerStage.IDLE, reply = answerText, ttsLevel = 0f, clearConfirmation = true,
+                )
+                setState(WakeState.LISTENING)
+                return
+            }
+        }
         // While the access lock is open any voice is trusted as the owner's
         // command. Speaker identity remains audit data, not a second gate.
         val ownerId = runtime.currentUser()?.userId ?: runtime.adminUser()?.userId
@@ -622,9 +655,10 @@ class WakeController internal constructor(
                 confirmationId = result.confirmationId,
                 confirmationPrompt = result.confirmationPrompt ?: answerText,
             )
-            // The dialog owns the decision; do not enter follow-up capture so a
-            // stray "удаляй" cannot start a second request instead of confirming.
-            setState(WakeState.LISTENING)
+            // Listen for a short "да/удаляй/отмена"; answer() intercepts it and
+            // calls confirm instead of starting another request.
+            setState(WakeState.FOLLOW_UP)
+            followUpUntil = SystemClock.elapsedRealtime() + settings.getInt("wake_followup_ms")
             return
         }
         runtime.updateServerStageIf(ServerStage.SPEAKING, ServerStage.IDLE)
