@@ -266,6 +266,9 @@ fun Application.apiModule(runtime: AssistantRuntime) {
                     stage = if (result.requiresConfirmation) ServerStage.CONFIRM else ServerStage.IDLE,
                     reply = result.text.orEmpty(),
                     error = result.error?.code,
+                    confirmationId = result.confirmationId,
+                    confirmationPrompt = result.confirmationPrompt,
+                    clearConfirmation = !result.requiresConfirmation,
                 )
                 call.respond(result)
             }
@@ -490,6 +493,9 @@ fun Application.apiModule(runtime: AssistantRuntime) {
                             },
                             reply = result.text.orEmpty(),
                             error = result.error?.code,
+                            confirmationId = result.confirmationId,
+                            confirmationPrompt = result.confirmationPrompt,
+                            clearConfirmation = !result.requiresConfirmation,
                         )
                         emit("stage", mapOf("name" to if (result.status == CoreStatus.ERROR) "error" else "done", "label" to if (result.status == CoreStatus.ERROR) "Ошибка" else "Готово"))
                         emitState(if (result.status == CoreStatus.ERROR) "ERROR" else "COMPLETED", if (result.status == CoreStatus.ERROR) "Ошибка" else "Готово")

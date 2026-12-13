@@ -615,6 +615,18 @@ class WakeController internal constructor(
             runtime.updateServerState(stage = ServerStage.ERROR, error = commandError, ttsLevel = 0f)
             return
         }
+        if (result.requiresConfirmation && !result.confirmationId.isNullOrBlank()) {
+            runtime.updateServerState(
+                stage = ServerStage.CONFIRM,
+                reply = answerText,
+                confirmationId = result.confirmationId,
+                confirmationPrompt = result.confirmationPrompt ?: answerText,
+            )
+            // The dialog owns the decision; do not enter follow-up capture so a
+            // stray "удаляй" cannot start a second request instead of confirming.
+            setState(WakeState.LISTENING)
+            return
+        }
         runtime.updateServerStageIf(ServerStage.SPEAKING, ServerStage.IDLE)
         setState(WakeState.FOLLOW_UP)
         followUpUntil = SystemClock.elapsedRealtime() + settings.getInt("wake_followup_ms")

@@ -38,4 +38,7 @@ data class ServerState(
     val ttsLevel: Float = 0f,
     /** The local dashboard is locked and command execution is disabled. */
     val locked: Boolean = false,
+    /** Pending confirmation from the wake/voice flow, shown on the dashboard. */
+    val confirmationId: String = "",
+    val confirmationPrompt: String = "",
 )

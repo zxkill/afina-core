@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import dev.afina.core.i18n.AppLanguage
 import androidx.compose.ui.unit.sp
 import dev.afina.core.app.AssistantRuntime
+import dev.afina.core.app.LocalApi
 import dev.afina.core.model.IntegrationDto
 import dev.afina.core.model.ServerStage
 import dev.afina.core.model.ServerState
@@ -53,6 +54,7 @@ import dev.afina.core.observability.RequestTrace
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
 import java.io.File
@@ -129,6 +131,8 @@ fun DashboardScreen(
     val wakeRequest by runtime.displayWakeRequest.collectAsState()
     val serverState by runtime.serverState.collectAsState()
     val wake by runtime.wakeState.collectAsState()
+    val api = remember { LocalApi(runtime) }
+    val scope = rememberCoroutineScope()
 
     LaunchedEffect(serverState.stage) {
         oled.updateListening(
@@ -242,6 +246,42 @@ fun DashboardScreen(
                 Icon(Icons.Default.Lock, contentDescription = "Заблокировать Афину", tint = TextMuted)
             }
         }
+    }
+    if (serverState.stage == ServerStage.CONFIRM && serverState.confirmationId.isNotBlank()) {
+        val confirmationId = serverState.confirmationId
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text("Подтвердите действие") },
+            text = {
+                Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                    Text(serverState.confirmationPrompt.ifBlank { serverState.lastReply })
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    scope.launch {
+                        val result = runCatching { api.confirm(confirmationId, true) }.getOrNull()
+                        runtime.updateServerState(
+                            stage = ServerStage.IDLE,
+                            reply = result?.text ?: "Не удалось подтвердить действие.",
+                            clearConfirmation = true,
+                        )
+                    }
+                }) { Text("Подтвердить") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    scope.launch {
+                        val result = runCatching { api.confirm(confirmationId, false) }.getOrNull()
+                        runtime.updateServerState(
+                            stage = ServerStage.IDLE,
+                            reply = result?.text ?: "Действие отменено.",
+                            clearConfirmation = true,
+                        )
+                    }
+                }) { Text("Отмена") }
+            },
+        )
     }
 }
 

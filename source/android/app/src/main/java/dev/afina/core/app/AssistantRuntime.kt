@@ -101,6 +101,9 @@ class AssistantRuntime(val context: Context) {
         ttsLevel: Float? = null,
         locked: Boolean? = null,
         broadcast: Boolean? = null,
+        confirmationId: String? = null,
+        confirmationPrompt: String? = null,
+        clearConfirmation: Boolean = false,
     ): ServerState {
         if (accessLockedValue && stage != null && stage != ServerStage.IDLE) {
             // A cancelled request must not paint an error or confirmation over
@@ -118,15 +121,27 @@ class AssistantRuntime(val context: Context) {
             if (micLevel != null) s = s.copy(micLevel = micLevel.coerceIn(0f, 1f))
             if (ttsLevel != null) s = s.copy(ttsLevel = ttsLevel.coerceIn(0f, 1f))
             if (locked != null) s = s.copy(locked = locked)
+            if (clearConfirmation) s = s.copy(confirmationId = "", confirmationPrompt = "")
+            if (confirmationId != null) s = s.copy(confirmationId = confirmationId)
+            if (confirmationPrompt != null) s = s.copy(confirmationPrompt = confirmationPrompt.take(8000))
             when (stage) {
-                ServerStage.IDLE -> s = s.copy(activeTool = "", errorCode = "", micLevel = 0f, ttsLevel = 0f)
+                ServerStage.IDLE -> s = s.copy(
+                    activeTool = "", errorCode = "", micLevel = 0f, ttsLevel = 0f,
+                    confirmationId = "", confirmationPrompt = "",
+                )
                 ServerStage.WAKE, ServerStage.LISTENING -> s = s.copy(activeTool = "", errorCode = "")
                 ServerStage.THINKING -> s = s.copy(activeTool = "", errorCode = "")
                 ServerStage.TOOL -> s = s.copy(errorCode = "")
                 ServerStage.SPEAKING -> s = s.copy(activeTool = "", errorCode = "", micLevel = 0f)
                 ServerStage.CONFIRM -> s = s.copy(activeTool = "", errorCode = "", micLevel = 0f)
-                ServerStage.ERROR -> s = s.copy(activeTool = "", micLevel = 0f, ttsLevel = 0f)
-                ServerStage.CANCELLED -> s = s.copy(activeTool = "", micLevel = 0f, ttsLevel = 0f)
+                ServerStage.ERROR -> s = s.copy(
+                    activeTool = "", micLevel = 0f, ttsLevel = 0f,
+                    confirmationId = "", confirmationPrompt = "",
+                )
+                ServerStage.CANCELLED -> s = s.copy(
+                    activeTool = "", micLevel = 0f, ttsLevel = 0f,
+                    confirmationId = "", confirmationPrompt = "",
+                )
                 null -> Unit
             }
             s
