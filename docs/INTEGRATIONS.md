@@ -18,8 +18,10 @@
 
 1. В [Google Cloud Console](https://console.cloud.google.com/apis/credentials) создайте
    OAuth client ID типа **Desktop app** (не «Web application»).
-2. В панели «Возможности → Интеграции → Почта» вставьте Client ID и Client Secret.
-3. Нажмите «Подключить аккаунт» и разрешите доступ в браузере.
+2. В [APIs & Services → Library](https://console.cloud.google.com/apis/library/gmail.googleapis.com)
+   включите **Gmail API** для того же проекта.
+3. В панели «Возможности → Интеграции → Почта» вставьте Client ID и Client Secret.
+4. Нажмите «Подключить аккаунт» и разрешите доступ в браузере.
 
 Redirect URI в Google указывать не нужно: браузер возвращает код на
 `http://127.0.0.1:8091/v1/oauth/callback/dev.afina.email` — это loopback-редирект
