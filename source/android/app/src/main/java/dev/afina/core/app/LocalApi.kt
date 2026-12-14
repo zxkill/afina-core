@@ -120,8 +120,22 @@ class LocalApi(private val runtime: AssistantRuntime) {
     }
 
     suspend fun confirm(id: String, approve: Boolean): CoreResult = withContext(Dispatchers.IO) {
-        val token = runtime.userToken() ?: throw ApiCallException(0, "login_required", "Сначала войдите по PIN")
-        postJson("/v1/confirm", ConfirmRequest(id, approve), token, replay = true)
+        // The dashboard may be unlocked by biometrics without a PIN login, so
+        // there is no user token. The open access lock is the owner's consent;
+        // call the orchestrator in-process with the local owner principal.
+        val owner = runtime.currentUser() ?: runtime.adminUser()
+            ?: throw ApiCallException(0, "login_required", "Сначала разблокируйте Афину.")
+        val deviceId = runtime.localDeviceId()
+            ?: throw ApiCallException(0, "device_missing", "Локальное устройство не зарегистрировано.")
+        val principal = AuthenticatedPrincipal(
+            deviceId = deviceId,
+            userId = owner.userId,
+            role = owner.role,
+            authLevel = AuthLevel.USER,
+            tokenKind = "local",
+            tokenExpiresAt = Long.MAX_VALUE,
+        )
+        runtime.orchestrator.confirm(id, principal, approve)
     }
 
     suspend fun status(): StatusResponse = withContext(Dispatchers.IO) {
