@@ -903,7 +903,7 @@ class CoreStore(context: Context) : SQLiteOpenHelper(context, "core.db", null, 8
     // --------------------------------------------------------- confirmations
 
     fun addConfirmation(id: String, requestId: String, userId: String, deviceId: String,
-                        prompt: String, payload: String, ttlMs: Long = 120_000) {
+                        prompt: String, payload: String, ttlMs: Long = 600_000) {
         val now = System.currentTimeMillis()
         writableDatabase.insertOrThrow("confirmations", null, ContentValues().apply {
             put("confirmation_id", id); put("request_id", requestId); put("user_id", userId)

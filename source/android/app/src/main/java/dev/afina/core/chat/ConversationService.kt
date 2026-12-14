@@ -55,7 +55,7 @@ internal class TurnReferences(private val clock: () -> Long = System::currentTim
         entries.remove(conversation)
         if (data.isNullOrBlank()) return
         if (entries.size >= 32) entries.remove(entries.keys.first())
-        val ttl = if (previewId == null) 600_000 else 120_000
+        val ttl = 600_000
         entries[conversation] = Entry(reply, data.take(8000), clock() + ttl, previewId)
     }
 

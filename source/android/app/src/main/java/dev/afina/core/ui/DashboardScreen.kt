@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import dev.afina.core.i18n.AppLanguage
 import androidx.compose.ui.unit.sp
 import dev.afina.core.app.AssistantRuntime
+import dev.afina.core.app.ApiCallException
 import dev.afina.core.app.LocalApi
 import dev.afina.core.model.IntegrationDto
 import dev.afina.core.model.ServerStage
@@ -133,6 +134,7 @@ fun DashboardScreen(
     val wake by runtime.wakeState.collectAsState()
     val api = remember { LocalApi(runtime) }
     val scope = rememberCoroutineScope()
+    var confirmationBusy by remember(serverState.confirmationId) { mutableStateOf(false) }
 
     LaunchedEffect(serverState.stage) {
         oled.updateListening(
@@ -261,8 +263,41 @@ fun DashboardScreen(
     }
     if (serverState.confirmationId.isNotBlank() && !serverState.locked) {
         val confirmationId = serverState.confirmationId
+        fun settle(approve: Boolean) {
+            if (confirmationBusy) return
+            confirmationBusy = true
+            scope.launch {
+                try {
+                    val result = api.confirm(confirmationId, approve)
+                    runtime.updateServerState(
+                        stage = ServerStage.IDLE,
+                        reply = result.text.orEmpty().ifBlank { if (approve) "Готово." else "Действие отменено." },
+                        displayText = result.displayText.orEmpty(),
+                        clearConfirmation = true,
+                        broadcast = true,
+                    )
+                } catch (e: Throwable) {
+                    val message = when {
+                        e is ApiCallException && e.code == "confirmation_expired" ->
+                            "Подтверждение истекло. Скажите «почисти почту» ещё раз."
+                        e is ApiCallException && e.code == "confirmation_owner_mismatch" ->
+                            "Это подтверждение больше не принадлежит вам."
+                        approve -> "Не удалось подтвердить действие: ${e.message ?: "неизвестная ошибка"}"
+                        else -> "Действие отменено."
+                    }
+                    runtime.updateServerState(
+                        stage = if (approve) ServerStage.ERROR else ServerStage.IDLE,
+                        reply = message,
+                        clearConfirmation = true,
+                        broadcast = true,
+                    )
+                } finally {
+                    confirmationBusy = false
+                }
+            }
+        }
         AlertDialog(
-            onDismissRequest = {},
+            onDismissRequest = { settle(false) },
             title = { Text("Подтвердите действие") },
             text = {
                 Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
@@ -270,22 +305,10 @@ fun DashboardScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
-                    scope.launch {
-                        runCatching { api.confirm(confirmationId, true) }.onFailure {
-                            runtime.updateServerState(stage = ServerStage.ERROR, reply = "Не удалось подтвердить действие.")
-                        }
-                    }
-                }) { Text("Подтвердить") }
+                TextButton(onClick = { settle(true) }, enabled = !confirmationBusy) { Text("Подтвердить") }
             },
             dismissButton = {
-                TextButton(onClick = {
-                    scope.launch {
-                        runCatching { api.confirm(confirmationId, false) }.onFailure {
-                            runtime.updateServerState(stage = ServerStage.ERROR, reply = "Не удалось отменить действие.")
-                        }
-                    }
-                }) { Text("Отмена") }
+                TextButton(onClick = { settle(false) }, enabled = !confirmationBusy) { Text("Отмена") }
             },
         )
     }
