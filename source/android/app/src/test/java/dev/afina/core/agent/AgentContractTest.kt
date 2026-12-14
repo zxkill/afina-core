@@ -43,7 +43,9 @@ class AgentContractTest {
         refs.remember("A", history.single().second, "1. [id=aa] Новый заказ\n2. [id=bb] пароль: 123")
         val data = refs.withReferences("A", history).last().second
         assertTrue("1. [id=aa]" in data)
-        assertFalse("bb" in data)
+        assertTrue("2. [id=bb]" in data)
+        assertFalse("123" in data)
+        assertTrue("[REDACTED]" in data)
         assertEquals(history, refs.withReferences("B", history))
         val changed = listOf("assistant" to "Другой ответ")
         assertEquals(changed, refs.withReferences("A", changed))

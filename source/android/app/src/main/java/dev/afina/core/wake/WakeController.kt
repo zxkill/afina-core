@@ -520,6 +520,12 @@ class WakeController internal constructor(
         val ownerId = runtime.currentUser()?.userId ?: runtime.adminUser()?.userId
         val userId = ownerId ?: if (identity.status == IdentityStatus.RECOGNIZED) identity.userId else null
         val authLevel = if (ownerId != null) AuthLevel.USER else AuthLevel.DEVICE
+        // The device token may have no user, while the unlocked owner does. Use
+        // the effective user for the capabilities snapshot so diagnostics and
+        // module visibility match what the agent actually receives.
+        val capabilityPrincipal = (runtime.currentPrincipal() ?: principal).let {
+            if (it.userId == null && userId != null) it.copy(userId = userId) else it
+        }
         // Keep one conversation for the phone: a voice follow-up like «удали это»
         // must see the previous turns, not start from a fresh session.
         val existingSession = runtime.tokens.get("session_id")
@@ -531,7 +537,7 @@ class WakeController internal constructor(
         val requestId = UUID.randomUUID().toString()
         runtime.traces.begin(
             requestId, userId ?: principal.userId, principal.deviceId, session.sessionId,
-            runtime.availableToolNames(runtime.currentPrincipal() ?: principal), runtime.llm.activeProvider()?.model.orEmpty(),
+            runtime.availableToolNames(capabilityPrincipal), runtime.llm.activeProvider()?.model.orEmpty(),
             origin = "wake",
         )
         runtime.traces.stage(requestId, "transcribed")
@@ -551,7 +557,7 @@ class WakeController internal constructor(
             locale = "ru-RU",
             timezone = runtime.zone().id,
             origin = "wake",
-            capabilities = runtime.availableToolNames(principal).toSet(),
+            capabilities = runtime.availableToolNames(capabilityPrincipal).toSet(),
             executionDeadline = System.currentTimeMillis() + 45_000,
             local = true,
         )

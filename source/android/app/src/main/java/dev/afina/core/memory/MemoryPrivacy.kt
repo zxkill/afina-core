@@ -37,6 +37,34 @@ object MemoryPrivacyFilter {
 
     fun safeForCloud(text: String): Boolean = sensitivityOf(text) == MemorySensitivity.NORMAL
 
+    /**
+     * Commands and tool metadata are not memory facts. Words such as «банк»,
+     * «счёт» or «адрес» are ordinary mail and calendar vocabulary; blocking
+     * them makes the agent blind. Only real secrets and value-shaped data are
+     * treated as unsafe here.
+     */
+    private val agentValues = listOf(
+        Regex("(?iu)(?<!id=)(?<!\\d)(?:\\d[ -]?){15,19}(?!\\d)"),
+        Regex("(?iu)(?<!\\d)(?:\\+7|8)[\\s(-]?\\d{3}[\\s)-]?\\d{3}[\\s-]?\\d{2}[\\s-]?\\d{2}(?!\\d)"),
+        Regex("(?iu)\\b\\d{4}\\s?\\d{6}\\b"),
+    )
+
+    fun safeForAgent(text: String): Boolean =
+        secretPatterns.none { it.containsMatchIn(text) } && agentValues.none { it.containsMatchIn(text) }
+
+    /** Keeps sender, subject and ids; masks only secrets and value-shaped data. */
+    fun redactForAgent(text: String): String {
+        var out = redact(text)
+        for (r in agentValues) out = r.replace(out) { match -> maskValue(match.value) }
+        return out.take(16_000)
+    }
+
+    private fun maskValue(value: String): String {
+        val digits = value.count { it.isDigit() }
+        if (digits <= 4) return "••••"
+        return value.take(2) + "••••" + value.takeLast(2)
+    }
+
     /** Redacts obvious credentials and long tokens; keeps ordinary prose. */
     fun redact(text: String): String {
         var out = text

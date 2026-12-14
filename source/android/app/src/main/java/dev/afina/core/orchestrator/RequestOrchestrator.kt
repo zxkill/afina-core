@@ -398,8 +398,8 @@ class RequestOrchestrator(
         val bundle = request.effectiveUserId?.let { memoryExtension(it) }?.context(
             request, "cloud", maxContextChars, System.currentTimeMillis(),
         ) ?: dev.afina.core.memory.ContextBundle("", emptyList(), listOf("memory_module_missing"))
-        val safeContent = dev.afina.core.memory.MemoryPrivacyFilter.redact(request.content)
-        if (!dev.afina.core.memory.MemoryPrivacyFilter.safeForCloud(request.content)) {
+        val safeContent = dev.afina.core.memory.MemoryPrivacyFilter.redactForAgent(request.content)
+        if (!dev.afina.core.memory.MemoryPrivacyFilter.safeForAgent(request.content)) {
             return SkillOutcome(
                 "Это сообщение содержит потенциально чувствительные данные. " +
                     "Я не отправляю его в облачную модель. Уточните запрос без паролей, ключей, адресов и медицинских деталей.",

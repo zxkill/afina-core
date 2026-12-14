@@ -505,18 +505,16 @@ class AgentRuntime(
     private fun cloudSafe(toolId: String, detail: String, context: ToolContext): String {
         if (!context.cloudTarget) return detail
         if (toolId == "memory_search") return detail
-        if (MemoryPrivacyFilter.safeForCloud(detail)) return detail
-        val safe = detail.lines().filter { MemoryPrivacyFilter.safeForCloud(it) }
-        metrics.inc("cloud_policy.tool_redactions")
-        return if (safe.isEmpty()) "[результат инструмента скрыт политикой облачной передачи]"
-        else safe.joinToString("\n") + "\n[часть результата скрыта политикой]"
+        val safe = MemoryPrivacyFilter.redactForAgent(detail)
+        if (safe != detail) metrics.inc("cloud_policy.tool_redactions")
+        return safe
     }
 
     /** Last line of defence before the HTTP adapter serializes the payload. */
     private fun guardMessages(messages: List<LlmMessage>): List<LlmMessage> {
         var redacted = 0
         val out = messages.map { m ->
-            if (m.toolCalls.any { tc -> !MemoryPrivacyFilter.safeForCloud(tc.argumentsJson) }) {
+            if (m.toolCalls.any { tc -> !MemoryPrivacyFilter.safeForAgent(tc.argumentsJson) }) {
                 metrics.inc("cloud_policy.tool_argument_blocks")
                 throw LlmException("cloud_policy_blocked", "tool arguments contain sensitive data")
             }
@@ -526,10 +524,11 @@ class AgentRuntime(
             // words such as "секреты"; that would erase the conversation
             // context and make the assistant claim it remembers nothing.
             if (m.role == "system") m
-            else if (!MemoryPrivacyFilter.safeForCloud(m.content)) {
-                redacted++
-                m.copy(content = "[содержимое скрыто политикой облачной передачи]")
-            } else m
+            else {
+                val safe = MemoryPrivacyFilter.redactForAgent(m.content)
+                if (safe != m.content) redacted++
+                m.copy(content = safe)
+            }
         }
         if (redacted > 0) metrics.inc("cloud_policy.message_redactions", redacted.toLong())
         return out

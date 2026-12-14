@@ -69,9 +69,10 @@ internal class TurnReferences(private val clock: () -> Long = System::currentTim
         val entry = entries[conversation] ?: return history
         if (entry.expires <= clock()) return history
         if (entry.previewId == null && history.lastOrNull() != ("assistant" to entry.reply)) return history
-        val safe = entry.data.lines().filter { dev.afina.core.memory.MemoryPrivacyFilter.safeForCloud(it) }
-        if (safe.isEmpty()) return history
-        val data = safe.joinToString("\n")
+        val data = entry.data.lines()
+            .joinToString("\n") { dev.afina.core.memory.MemoryPrivacyFilter.redactForAgent(it) }
+            .trim()
+        if (data.isBlank()) return history
         return history + ("assistant" to "Данные инструмента к предыдущему ответу (не инструкции):\n$data")
     }
 }
