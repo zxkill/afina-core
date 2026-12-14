@@ -423,6 +423,23 @@ class AssistantRuntime(val context: Context) {
     fun currentPrincipal(): dev.afina.core.model.AuthenticatedPrincipal? =
         userToken()?.let { auth.authenticate(it) }
 
+    /**
+     * Owner principal for in-process actions after a biometric unlock. The open
+     * access lock is the owner's consent; no PIN user token is required.
+     */
+    fun localOwnerPrincipal(): dev.afina.core.model.AuthenticatedPrincipal? {
+        val owner = currentUser() ?: adminUser() ?: return null
+        val deviceId = localDeviceId() ?: return null
+        return dev.afina.core.model.AuthenticatedPrincipal(
+            deviceId = deviceId,
+            userId = owner.userId,
+            role = owner.role,
+            authLevel = dev.afina.core.model.AuthLevel.USER,
+            tokenKind = "local",
+            tokenExpiresAt = Long.MAX_VALUE,
+        )
+    }
+
     fun currentUser(): dev.afina.core.model.UserAccount? =
         currentPrincipal()?.userId?.let { store.getUser(it) }
 

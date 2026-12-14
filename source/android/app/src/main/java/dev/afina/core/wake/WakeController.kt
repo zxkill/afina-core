@@ -494,7 +494,7 @@ class WakeController internal constructor(
         val principal = runtime.localPrincipalForWake()
             ?: error("local device token is missing")
         if (decision != null) {
-            val confirmPrincipal = runtime.currentPrincipal() ?: principal
+            val confirmPrincipal = runtime.currentPrincipal() ?: runtime.localOwnerPrincipal() ?: principal
             val result = runtime.orchestrator.confirm(pending.confirmationId, confirmPrincipal, decision)
             runtime.showResult(result, speaking = true)
             setState(WakeState.SPEAKING)
