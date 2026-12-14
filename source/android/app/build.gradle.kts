@@ -34,8 +34,8 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         minSdk = 28
         targetSdk = 35
-        versionCode = 98
-        versionName = "0.7.21"
+        versionCode = 99
+        versionName = "0.7.22"
         buildConfigField("String", "RELEASE_REPOSITORY", "\"$releaseRepository\"")
         ndk {
             abiFilters += listOf("arm64-v8a")
