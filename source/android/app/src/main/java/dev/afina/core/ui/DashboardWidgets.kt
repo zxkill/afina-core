@@ -60,14 +60,7 @@ private data class ActionPrompt(
 )
 
 private fun entryFor(list: List<WidgetCatalogEntry>, row: DashboardWidgetRow): WidgetCatalogEntry? =
-    list.firstOrNull { entry ->
-        when (row.kind) {
-            "core" -> entry.kind == "core" && entry.widgetId == row.widgetId
-            "provider", "manifest" -> entry.kind == row.kind &&
-                entry.moduleId == row.moduleId && entry.widgetId == row.widgetId
-            else -> entry.kind == "tool" && entry.moduleId == row.moduleId && entry.toolName == row.toolName
-        }
-    }
+    list.firstOrNull { entry -> dev.afina.core.dashboard.widgetEntryMatches(row, entry) }
 
 @Composable
 fun DashboardWidgets(

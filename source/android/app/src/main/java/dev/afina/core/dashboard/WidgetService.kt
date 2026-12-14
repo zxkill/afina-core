@@ -121,14 +121,7 @@ class WidgetService(private val runtime: AssistantRuntime) {
     }
 
     private fun findEntry(userId: String, row: DashboardWidgetRow): WidgetCatalogEntry? =
-        available(userId).firstOrNull { entry ->
-            when (row.kind) {
-                "core" -> entry.kind == "core" && entry.widgetId == row.widgetId
-                "provider", "manifest" -> entry.kind == row.kind &&
-                    entry.moduleId == row.moduleId && entry.widgetId == row.widgetId
-                else -> entry.kind == "tool" && entry.moduleId == row.moduleId && entry.toolName == row.toolName
-            }
-        }
+        available(userId).firstOrNull { entry -> widgetEntryMatches(row, entry) }
 
     private suspend fun renderCore(userId: String, row: DashboardWidgetRow): RenderedWidget {
         val payload = when (row.widgetId) {
@@ -195,7 +188,7 @@ class WidgetService(private val runtime: AssistantRuntime) {
         val module = entry.moduleId?.let { runtime.toolRuntime.module(it) }
             ?: return RenderedWidget(WidgetPayload.Error("Модуль не найден"), 60)
         val widgetModule = module.builtin as? WidgetModule
-        if (widgetModule != null && row.kind == "provider") {
+        if (widgetModule != null && (row.kind == "provider" || entry.kind == "provider")) {
             val provider = widgetModule.widgetProvider(entry.widgetId.orEmpty())
                 ?: return RenderedWidget(WidgetPayload.Error("Модуль не предоставил виджет"), entry.refreshSec)
             val payload = withTimeout(15_000) {
@@ -326,6 +319,20 @@ class WidgetService(private val runtime: AssistantRuntime) {
         )
     }
 }
+
+/**
+ * A placed manifest widget keeps rendering if its module later moves the same
+ * widget id to a code provider. New placements use the provider kind directly.
+ */
+internal fun widgetEntryMatches(row: DashboardWidgetRow, entry: WidgetCatalogEntry): Boolean =
+    when (row.kind) {
+        "core" -> entry.kind == "core" && entry.widgetId == row.widgetId
+        "provider" -> entry.kind == "provider" &&
+            entry.moduleId == row.moduleId && entry.widgetId == row.widgetId
+        "manifest" -> (entry.kind == "manifest" || entry.kind == "provider") &&
+            entry.moduleId == row.moduleId && entry.widgetId == row.widgetId
+        else -> entry.kind == "tool" && entry.moduleId == row.moduleId && entry.toolName == row.toolName
+    }
 
 /** Per-instance settings override the defaults declared by the manifest. */
 internal fun mergeWidgetArgs(defaults: JsonObject, settingsJson: String?): JsonObject {
