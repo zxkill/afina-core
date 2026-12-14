@@ -7,7 +7,6 @@ import dev.afina.core.llm.LlmGateway
 import dev.afina.core.llm.LlmMessage
 import dev.afina.core.llm.LlmToolCall
 import dev.afina.core.llm.ProviderSnapshot
-import dev.afina.core.memory.MemoryPrivacyFilter
 import dev.afina.core.model.CoreRequest
 import dev.afina.core.model.ExecutedAction
 import dev.afina.core.model.Operation
@@ -167,8 +166,7 @@ class AgentRuntime(
             return receipt
         }
         messages += LlmMessage(
-            role = "tool", content = cloudSafe(tool.metadata.id, result.modelText ?: result.detail, baseContext)
-                .take(state.resultChars),
+            role = "tool", content = (result.modelText ?: result.detail).take(state.resultChars),
             toolCallId = call.id, name = call.name,
         )
         return try {
@@ -237,7 +235,7 @@ class AgentRuntime(
             outbound[0] = outbound[0].copy(content = outbound[0].content +
                 "\nTool calls used: $toolCallsTotal/$toolCallLimit.")
             val current = llm.complete(
-                guardMessages(outbound),
+                outbound,
                 request.requestId + "#agent" + requestCounter.incrementAndGet(),
                 available,
                 onDelta,
@@ -481,8 +479,7 @@ class AgentRuntime(
                 PendingTool(call, tool.stableId(), prompt,
                     result.detail.takeUnless { it == "confirmation_required" } ?: prompt, result.modelText))
         }
-        val detail = cloudSafe(tool.metadata.id, if (result.success) result.modelText ?: result.detail else "ERROR: ${result.detail}",
-            baseContext)
+        val detail = if (result.success) result.modelText ?: result.detail else "ERROR: ${result.detail}"
         return OneResult(call, detail.take(resultChars), result.executed,
             displayText = result.displayText, modelText = result.modelText)
     }
@@ -500,38 +497,6 @@ class AgentRuntime(
             args["targetDeviceId"] = deviceId
         }
         return args
-    }
-
-    private fun cloudSafe(toolId: String, detail: String, context: ToolContext): String {
-        if (!context.cloudTarget) return detail
-        if (toolId == "memory_search") return detail
-        val safe = MemoryPrivacyFilter.redactForAgent(detail)
-        if (safe != detail) metrics.inc("cloud_policy.tool_redactions")
-        return safe
-    }
-
-    /** Last line of defence before the HTTP adapter serializes the payload. */
-    private fun guardMessages(messages: List<LlmMessage>): List<LlmMessage> {
-        var redacted = 0
-        val out = messages.map { m ->
-            if (m.toolCalls.any { tc -> !MemoryPrivacyFilter.safeForAgent(tc.argumentsJson) }) {
-                metrics.inc("cloud_policy.tool_argument_blocks")
-                throw LlmException("cloud_policy_blocked", "tool arguments contain sensitive data")
-            }
-            // The system message is built locally and its context items have
-            // already passed the memory module's per-item cloud policy. Do not
-            // replace the whole prompt because its own instructions mention
-            // words such as "секреты"; that would erase the conversation
-            // context and make the assistant claim it remembers nothing.
-            if (m.role == "system") m
-            else {
-                val safe = MemoryPrivacyFilter.redactForAgent(m.content)
-                if (safe != m.content) redacted++
-                m.copy(content = safe)
-            }
-        }
-        if (redacted > 0) metrics.inc("cloud_policy.message_redactions", redacted.toLong())
-        return out
     }
 
     private fun buildSystem(systemPrompt: String, contextText: String): String = buildString {

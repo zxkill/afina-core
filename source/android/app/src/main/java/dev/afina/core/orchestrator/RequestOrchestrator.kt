@@ -391,6 +391,8 @@ class RequestOrchestrator(
             "Различай просьбу посмотреть и просьбу изменить. Сначала получи недостающие данные инструментом, " +
             "затем используй его результат для следующего вызова. Изменения запрашивай по одному. " +
             "В уточнениях используй номера и идентификаторы из последнего показанного результата. " +
+            "Если после списка назван только номер, а до этого была просьба почистить или удалить — готовь удаление. " +
+            "Если намерение неясно, задай один короткий вопрос: прочитать или удалить. " +
             "Не заменяй его новым поиском, не выдумывай идентификаторы. При неоднозначности задай короткий вопрос. " +
             "Если инструмент уже подготовил список для экрана, ответь кратко без перечисления."
         val mode = llm.normalizedMode()
@@ -398,13 +400,10 @@ class RequestOrchestrator(
         val bundle = request.effectiveUserId?.let { memoryExtension(it) }?.context(
             request, "cloud", maxContextChars, System.currentTimeMillis(),
         ) ?: dev.afina.core.memory.ContextBundle("", emptyList(), listOf("memory_module_missing"))
-        val safeContent = dev.afina.core.memory.MemoryPrivacyFilter.redactForAgent(request.content)
-        if (!dev.afina.core.memory.MemoryPrivacyFilter.safeForAgent(request.content)) {
-            return SkillOutcome(
-                "Это сообщение содержит потенциально чувствительные данные. " +
-                    "Я не отправляю его в облачную модель. Уточните запрос без паролей, ключей, адресов и медицинских деталей.",
-            )
-        }
+        // The unlocked owner is the consent boundary: task data goes to the
+        // configured model as-is. Secrets stay out of logs and traces, not out
+        // of the user's own command.
+        val safeContent = request.content
         val snapshot = llm.snapshot("agent", autoSelect = true)
             ?: throw LlmException("provider_missing", "no provider configured for agent")
         if (!snapshot.supportsTools) {
