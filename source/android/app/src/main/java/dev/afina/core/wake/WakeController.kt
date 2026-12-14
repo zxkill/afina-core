@@ -197,7 +197,7 @@ class WakeController internal constructor(
     fun triggerManualListen(): Boolean {
         if (!running || muted || processing || input == null) return false
         manualListen = true
-        manualUntil = SystemClock.elapsedRealtime() + 12_000
+        manualUntil = SystemClock.elapsedRealtime() + 30_000
         phraseAudio = null
         ring.clear()
         input?.reset()

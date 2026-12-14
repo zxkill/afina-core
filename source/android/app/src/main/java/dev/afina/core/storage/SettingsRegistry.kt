@@ -409,12 +409,17 @@ class SettingsRegistry(private val store: CoreStore) {
                 "Порог Silero VAD.", "0.5", min = 0.3, max = 0.8, step = 0.05,
             ),
             SettingDef(
+                "wake_end_silence_ms", SettingGroup.WAKE, SettingType.INT, "Пауза до конца мысли",
+                "Сколько тишины ждать, прежде чем начать выполнение. Короткие паузы внутри фразы не обрывают команду.",
+                "1200", min = 500.0, max = 3000.0, step = 100.0, unit = "мс",
+            ),
+            SettingDef(
                 "wake_trigger_max_ms", SettingGroup.WAKE, SettingType.INT, "Слушать для триггера",
                 "Сколько первых миллисекунд сегмента отдавать в CTC до решения.", "3500", min = 1500.0, max = 5000.0, step = 100.0, unit = "мс",
             ),
             SettingDef(
                 "wake_max_segment_ms", SettingGroup.WAKE, SettingType.INT, "Максимальный сегмент",
-                "", "15000", min = 5000.0, max = 30000.0, step = 1000.0, unit = "мс",
+                "Страховка от бесконечной речи; не обрывает обычную фразу.", "30000", min = 20000.0, max = 30000.0, step = 1000.0, unit = "мс",
             ),
             SettingDef(
                 "wake_preroll_ms", SettingGroup.WAKE, SettingType.INT, "Pre-roll",
@@ -422,7 +427,7 @@ class SettingsRegistry(private val store: CoreStore) {
             ),
             SettingDef(
                 "wake_followup_ms", SettingGroup.WAKE, SettingType.INT, "Окно уточнения",
-                "Сколько ждать команду без повторной фразы.", "6000", min = 2000.0, max = 15000.0, step = 500.0, unit = "мс",
+                "Сколько ждать команду без повторной фразы.", "12000", min = 10000.0, max = 30000.0, step = 1000.0, unit = "мс",
             ),
             SettingDef(
                 "wake_chime", SettingGroup.WAKE, SettingType.BOOL, "Сигнал",

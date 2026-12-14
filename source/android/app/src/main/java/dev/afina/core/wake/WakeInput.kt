@@ -29,6 +29,7 @@ internal interface WakeInput : AutoCloseable {
 internal class AndroidWakeInput(context: Context, settings: SettingsRegistry) : WakeInput {
     private val vad = StreamingVadSession(
         context, threshold = settings.getFloat("wake_sensitivity"),
+        minSilence = settings.getInt("wake_end_silence_ms") / 1000f,
         maxSpeech = settings.getInt("wake_max_segment_ms") / 1000f,
     )
     private val stopVad = StreamingVadSession(
