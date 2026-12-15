@@ -179,6 +179,19 @@ class ToolRuntime(
     fun descriptor(toolId: String): ToolDescriptor? =
         modules.values.asSequence().flatMap { it.tools.asSequence() }.firstOrNull { it.id == toolId }
 
+    /** Human title from the manifest; old modules fall back to their module name. */
+    fun titleFor(toolRef: String): String? {
+        val descriptor = descriptors().firstOrNull { d ->
+            d.id == toolRef || d.tool.name == toolRef || d.functionName == toolRef ||
+                d.tool.title == toolRef || "${d.manifest.name}: ${d.tool.name}" == toolRef
+        } ?: return null
+        return toolTitle(descriptor.manifest, descriptor.tool)
+    }
+
+    /** Tools that need a signed-in user: new flag or legacy personal scopes. */
+    private fun needsUser(descriptor: ToolDescriptor): Boolean =
+        toolRequiresUser(descriptor.manifest, descriptor.permissions)
+
     /** Tools the current user/device may call; used to build the LLM tool list. */
     fun available(
         principal: AuthenticatedPrincipal, userId: String?, deviceId: String, directClient: Boolean = false,
@@ -193,8 +206,7 @@ class ToolRuntime(
             val moduleEnabled = enabled.getOrPut(d.moduleId) { isModuleEnabled(userId, d.moduleId) }
             if (!moduleEnabled) return@filter false
             if (d.id in denied) return@filter false
-            if (d.permissions.any { it.startsWith("memory.") } && userId == null) return@filter false
-            if (d.permissions.any { it.startsWith("email.") || it.startsWith("calendar.") } && userId == null) return@filter false
+            if (needsUser(d) && userId == null) return@filter false
             if (d.permissions.any { it.startsWith("device.") } && deviceId.isBlank()) return@filter false
             if (d.manifest.type == "device") {
                 val module = module(d.moduleId)?.builtin as? DeviceModule
@@ -250,10 +262,14 @@ class ToolRuntime(
             ?: return ToolCallResult.failure("tool_not_registered", "Инструмент не зарегистрирован.")
         val module = modules[descriptor.moduleId]
             ?: return ToolCallResult.failure("tool_not_registered", "Модуль не зарегистрирован.")
-        val userId = principal.userId
+        val userId = principal.userId ?: request?.effectiveUserId
         if (accessLocked()) {
             return audit(descriptor, principal, userId, requestId, started,
                 ToolCallResult.failure("locked", "Афина заблокирована. Разблокируйте её на дашборде."), args)
+        }
+        if (needsUser(descriptor) && userId == null) {
+            return audit(descriptor, principal, userId, requestId, started,
+                ToolCallResult.failure("user_required", "Войдите в аккаунт, чтобы работать с личными данными."), args)
         }
         if ("client.direct" in descriptor.permissions && (!directClient || request != null || cloudTarget)) {
             return audit(descriptor, principal, userId, requestId, started,

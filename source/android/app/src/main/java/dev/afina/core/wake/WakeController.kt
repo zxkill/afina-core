@@ -568,7 +568,7 @@ class WakeController internal constructor(
                 onTool = { name ->
                     runtime.traces.tool(requestId, name)
                     if (epoch == segmentEpoch) {
-                        runtime.updateServerState(stage = ServerStage.TOOL, tool = toolDisplayName(name))
+                        runtime.updateServerState(stage = ServerStage.TOOL, tool = runtime.toolTitle(name))
                     }
                 },
                 onToolDone = { _, _ ->
@@ -756,18 +756,6 @@ class WakeController internal constructor(
         }
         Log.i("AfinaWake", "answer_cancelled reason=$reason")
         runtime.log.info("wake_answer_cancelled", mapOf("reason" to reason))
-    }
-
-    private fun toolDisplayName(name: String): String = when {
-        name.startsWith("time") -> "Время"
-        name.startsWith("weather") -> "Погода"
-        name.startsWith("memory") -> "Память"
-        name.startsWith("email") || name.contains("mail") -> "Почта"
-        name.startsWith("calendar") -> "Календарь"
-        name.startsWith("timer") -> "Таймер"
-        name.startsWith("alarm") -> "Будильник"
-        name.contains("search") || name.contains("web") -> "Поиск"
-        else -> name.take(40)
     }
 
     private fun checkFollowUp() {

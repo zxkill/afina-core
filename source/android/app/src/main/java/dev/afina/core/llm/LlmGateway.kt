@@ -1446,8 +1446,6 @@ class LlmGateway(
             val answer = when {
                 last.contains("MOCK_CLASSIFY") -> """{"skillId":"time","confidence":0.95}"""
                 last.contains("привет", true) -> "Здравствуйте. Это тестовый ответ mock-провайдера."
-                last.contains("погода", true) -> "Я не имею доступа к прогнозу погоды в этой версии. Могу помочь с локальными командами."
-                last.contains("который час", true) -> "Для точного времени используется локальный скилл, а не LLM."
                 else -> "Тестовый ответ mock-провайдера. Облачная модель не настроена; локальные скиллы работают независимо."
             }
             return LlmResponse(answer, p.id, p.model, (last.length / 4).coerceAtLeast(1), (answer.length / 4).coerceAtLeast(1))

@@ -329,12 +329,7 @@ class RequestOrchestrator(
         confirmed: Boolean = false,
     ): SkillOutcome {
         val skill = skills.get(routed.skillId ?: error("skill id missing"))
-            ?: return SkillOutcome(when (routed.skillId) {
-                "weather" -> "Установите «Погоду» в разделе «Возможности → Каталог модулей»."
-                "memory" -> "Установите «Память» в разделе «Возможности → Каталог модулей»."
-                "dev.afina.email" -> "Установите «Почту» в разделе «Возможности → Каталог модулей»."
-                else -> "Эта команда сейчас недоступна."
-            })
+            ?: return SkillOutcome("Модуль не установлен. Откройте «Возможности → Каталог модулей» и установите его.")
         val t0 = System.nanoTime()
         events.publish(EventBus.SKILL_STARTED, mapOf("skill" to skill.metadata.id), persistent = false, requestId = request.requestId)
         val params = routed.params + mapOf("_intent" to routed.intent)
@@ -538,9 +533,6 @@ class RequestOrchestrator(
                 Operation.EXECUTE, ResourceRef("llm", risk = Risk.LOW))
         }
         val skill = routed.skillId ?: return null
-        // Builtin module skills authorize themselves in ToolRuntime; the core
-        // only keeps pre-checks for the skills that still live in the core.
-        if (skill in setOf("time", "weather", "memory", "android-device", "calculator", "smalltalk")) return null
         return when (skill) {
             "volume" -> {
                 val hint = routed.params["target"] ?: "request"

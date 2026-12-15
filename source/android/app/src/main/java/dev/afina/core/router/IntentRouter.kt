@@ -72,16 +72,6 @@ class IntentRouter(private val clock: () -> Long = { System.currentTimeMillis() 
 
         blocked(text)?.let { return it }
 
-        // Preserve the user's original casing when storing a memory. The
-        // normalizer lowercases its working copy, which is fine for matching
-        // but not for the fact shown back to the owner.
-        Regex("^(?:Запомни|Запиши|Сохрани)(?:\\s+в\\s+память)?(?:,?\\s+что|\\s+это)?[:,]?\\s+(.+)",
-            RegexOption.IGNORE_CASE).find(raw.trim())?.let {
-            return RoutedIntent("memory.remember", "memory", 0.96f,
-                mapOf("action" to "remember", "content" to it.groupValues[1].trim()),
-                "memory_remember")
-        }
-
         // A request to recall the conversation stays in the
         // cloud/agent path so recent dialogue and memory are available.
         if (rx("(что мы обсуждали|о ч[её]м мы говорили|что я говорил|наш разговор|предыдущ\\w* (тему|разговор)|восстанови контекст)").containsMatchIn(text)) {
@@ -98,7 +88,6 @@ class IntentRouter(private val clock: () -> Long = { System.currentTimeMillis() 
         candidates.firstOrNull { it.reason == "timer_duration_required" }?.let { return it }
         candidates += diagnosticsCandidates(text)
         candidates += smalltalkCandidates(text)
-        candidates += memoryCandidates(text)
 
         // Fixed commands must consume the entire utterance. Legacy modules
         // that parse free-form arguments themselves can still match a fragment.
@@ -514,39 +503,6 @@ class IntentRouter(private val clock: () -> Long = { System.currentTimeMillis() 
         return out
     }
 
-
-    private fun memoryCandidates(t: String): List<RoutedIntent> {
-        val out = mutableListOf<RoutedIntent>()
-        Regex("^(?:запомни|запиши|сохрани)(?:\\s+в\\s+памят[ьи])?(?:,?\\s+что|\\s+это)?[:,]?\\s+(.+)")
-            .find(t)?.let {
-                out += RoutedIntent("memory.remember", "memory", 0.95f,
-                    mapOf("action" to "remember", "content" to it.groupValues[1].trim()), "memory_remember")
-            }
-        Regex("^не\\s+забудь\\s+(?:,?\\s*что\\s+)?(.+)").find(t)?.let {
-            out += RoutedIntent("memory.remember", "memory", 0.9f,
-                mapOf("action" to "remember", "content" to it.groupValues[1].trim()), "memory_remember")
-        }
-        Regex("^(?:забудь|забудь,? что|удали что)\\s+(.+)").find(t)?.let {
-            out += RoutedIntent("memory.forget", "memory", 0.93f,
-                mapOf("action" to "forget", "content" to it.groupValues[1].trim()), "memory_forget")
-        }
-        if (Regex("(что ты обо мне знаешь|что ты помнишь обо мне|что ты знаешь обо мне)").containsMatchIn(t)) {
-            out += RoutedIntent("memory.profile", "memory", 0.94f, mapOf("action" to "profile"), "memory_profile")
-        }
-        if (Regex("(что ты знаешь о проекте|что по проекту|какие у меня проекты|мой проект)").containsMatchIn(t)) {
-            out += RoutedIntent("memory.project", "memory", 0.9f, mapOf("action" to "project"), "memory_project")
-        }
-        if (Regex("(откуда ты это знаешь|откуда ты знаешь|откуда это|откуда у тебя эта информация|почему ты так думаешь)").containsMatchIn(t)) {
-            out += RoutedIntent("memory.why", "memory", 0.92f, mapOf("action" to "why"), "memory_why")
-        }
-        if (Regex("(не запоминай этот разговор|не запоминай это|не сохраняй этот разговор)").containsMatchIn(t)) {
-            out += RoutedIntent("memory.optout", "memory", 0.95f, mapOf("action" to "optout"), "memory_optout")
-        }
-        if (Regex("(исправь это воспоминание|исправь информацию|это неверно)").containsMatchIn(t)) {
-            out += RoutedIntent("memory.correct", "memory", 0.9f, mapOf("action" to "correct"), "memory_correct")
-        }
-        return out
-    }
 
     private fun explicitToolRequest(t: String): Boolean =
         rx("(инструмент|tool|device_status|get_time|get_date|calculator|калькулятор|посчитай|вычисли|memory_search|memory_write|skill_discovery|device_control)").containsMatchIn(t)

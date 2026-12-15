@@ -36,6 +36,12 @@ class IntentRouterTest {
         assertEquals("smalltalk.identity", router.route("как тебя зовут").intent)
     }
 
+    @Test fun memoryPhrasesComeFromTheModuleNotTheCoreRouter() {
+        val routed = router.route("запомни, что я люблю чай")
+        assertTrue(routed.skillId != "memory")
+        assertTrue(routed.intent != "memory.remember")
+    }
+
     @Test fun manifestTriggersRouteToModule() {
         val triggerRouter = IntentRouter()
         triggerRouter.updateTriggers(listOf(

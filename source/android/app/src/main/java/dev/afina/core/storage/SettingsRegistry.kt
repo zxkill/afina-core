@@ -333,10 +333,6 @@ class SettingsRegistry(private val store: CoreStore) {
                 "Ночью статус не показывается, опрос нужен только для служебных данных.", "60000", min = 30000.0, max = 300000.0, step = 10000.0, unit = "мс",
             ),
             SettingDef(
-                "weather_refresh_min", SettingGroup.MODES, SettingType.INT, "Обновлять погоду",
-                "В Night погода не обновляется.", "10", min = 5.0, max = 60.0, step = 1.0, unit = "мин",
-            ),
-            SettingDef(
                 "night_start", SettingGroup.NIGHT, SettingType.TIME, "Начало ночного окна",
                 "По умолчанию полночь.", "00:00",
             ),

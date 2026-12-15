@@ -640,6 +640,17 @@ class AssistantRuntime(val context: Context) {
         ModuleRegistryHolder.update(modules.map { it.manifest })
     }
 
+    /** Human tool label for the live scene; module titles come from manifests. */
+    fun toolTitle(name: String): String =
+        toolRuntime.titleFor(name) ?: when {
+            name.contains("web", ignoreCase = true) || name.contains("search", ignoreCase = true) -> "Поиск"
+            name.startsWith("calculator", ignoreCase = true) -> "Калькулятор"
+            name.startsWith("device", ignoreCase = true) -> "Устройство"
+            name.contains("volume", ignoreCase = true) -> "Громкость"
+            name.contains("skill", ignoreCase = true) -> "Навыки"
+            else -> name.take(40)
+        }
+
     /** Metadata-only list used by diagnostics; never includes tool arguments. */
     fun availableToolNames(principal: AuthenticatedPrincipal): List<String> {
         val snapshot = llm.snapshot("agent", autoSelect = true) ?: return emptyList()

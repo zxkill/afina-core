@@ -11,6 +11,7 @@ class SmallTalkTextTest {
             for (technical in listOf(
                 "fold 5", "цифровое ядро", "диагност", "sdk", "api", "json",
                 "провайдер", "модель", "база данных", "логи", "gigaam", "silero",
+                "погод", "почт", "памят", "календар", "weather", "email",
             )) {
                 assertFalse("$intent contains $technical: $text", text.contains(technical))
             }
@@ -19,7 +20,7 @@ class SmallTalkTextTest {
 
     @Test fun helpMentionsEverydayCapabilities() {
         val help = SmallTalkSkill.text("smalltalk.help", null).lowercase()
-        for (word in listOf("время", "календар", "погод", "почт", "памят", "модул")) {
+        for (word in listOf("время", "напоминание", "модул")) {
             assertTrue(word, help.contains(word))
         }
     }

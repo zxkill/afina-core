@@ -30,7 +30,7 @@ class IntegrationToolAdapter(
 
     override val metadata = ToolMetadata(
         id = registryId,
-        name = "${descriptor.manifest.name}: ${descriptor.tool.name}",
+        name = descriptor.tool.title.ifBlank { "${descriptor.manifest.name}: ${descriptor.tool.name}" },
         version = descriptor.manifest.version,
         description = descriptor.tool.description.ifBlank { descriptor.manifest.description },
         parameters = parametersOf(descriptor.tool.args),

@@ -46,6 +46,8 @@ data class ModuleManifest(
     val sdkVersion: Int? = null,
     val entryPoint: String? = null,
     val dexSha256: String? = null,
+    /** Personal data tools require a signed-in user; old modules use the legacy scope prefixes. */
+    val requiresUser: Boolean = false,
 )
 
 @Serializable
@@ -70,10 +72,22 @@ data class ToolManifest(
     val timeoutMs: Long? = null,
     /** HTTP extension: {"method":"POST","path":"/notes"}. */
     val http: JsonObject? = null,
+    /** Human-readable tool label for the dashboard and agent prompts. */
+    val title: String = "",
 )
 
 @Serializable
 data class HealthSpec(val path: String = "/health", val timeoutMs: Long = 3000)
+
+/** Human label for UI and agent prompts; old manifests fall back to the module name. */
+fun toolTitle(manifest: ModuleManifest, tool: ToolManifest): String =
+    tool.title.ifBlank { manifest.name.ifBlank { tool.name } }
+
+/** New modules declare `requiresUser`; legacy modules keep their personal scopes working. */
+fun toolRequiresUser(manifest: ModuleManifest, permissions: List<String>): Boolean =
+    manifest.requiresUser || permissions.any {
+        it.startsWith("memory.") || it.startsWith("email.") || it.startsWith("calendar.")
+    }
 
 @Serializable
 data class EndpointSpec(val baseUrl: String = "", val allowedHosts: List<String> = emptyList())
@@ -163,6 +177,7 @@ object ModuleManifests {
         }
         for (tool in m.tools) {
             if (!toolPattern.matches(tool.name)) errors += "bad_tool_name:${tool.name}"
+            if (tool.title.length > 80) errors += "bad_tool_title:${tool.name}"
             if (tool.confirmation !in allowedConfirmations) {
                 errors += "bad_confirmation:${tool.name}:${tool.confirmation}"
             }
