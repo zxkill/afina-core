@@ -31,7 +31,7 @@
     {
       "id": "memory",
       "name": "Память",
-      "version": "0.4.10",
+      "version": "0.4.11",
       "author": "Afina Core",
       "description": "Личные факты, профиль, проекты и поиск на телефоне.",
       "category": "memory",
@@ -41,18 +41,18 @@
         "memory.personal.delete"
       ],
       "official": true,
-      "minServerVersion": "0.6.15",
+      "minServerVersion": "0.6.19",
       "repositoryUrl": "https://github.com/zxkill/afina-module-memory",
-      "manifestUrl": "https://raw.githubusercontent.com/zxkill/afina-module-memory/v0.4.10/manifest.json",
-      "sha256": "87297b631679319a2d803cd625ee2aa7e47d32e33a0d7f2901dfc716a8c3fbf4",
-      "signature": "ho40n+O+0u+KlR/0xRsMxkEtjfa+ltzufGttKlpqyWnDl8U37tfSyEOy6KHU9HM+ShBuTk2buieRCwwUJGt2BA==",
+      "manifestUrl": "https://raw.githubusercontent.com/zxkill/afina-module-memory/v0.4.11/manifest.json",
+      "sha256": "e8efc7af58dd47ca1df4eef8fb166eae146ae3b2406b41de376f32a6285bbcb6",
+      "signature": "dQpKuaK0aA+mSuNqBBxB0y0oTvkizaZ7gEB6SQZd+WScc1Qr8N72Pc5wX1PZamzQUQmFQmn0N6N+ysyx33HzAQ==",
       "executable": {
-        "version": "0.4.10",
-        "minServerVersion": "0.6.15",
-        "manifestUrl": "https://github.com/zxkill/afina-module-memory/releases/download/v0.4.10/manifest.json",
-        "packageUrl": "https://github.com/zxkill/afina-module-memory/releases/download/v0.4.10/module.zip",
-        "sha256": "87297b631679319a2d803cd625ee2aa7e47d32e33a0d7f2901dfc716a8c3fbf4",
-        "signature": "ho40n+O+0u+KlR/0xRsMxkEtjfa+ltzufGttKlpqyWnDl8U37tfSyEOy6KHU9HM+ShBuTk2buieRCwwUJGt2BA=="
+        "version": "0.4.11",
+        "minServerVersion": "0.6.19",
+        "manifestUrl": "https://github.com/zxkill/afina-module-memory/releases/download/v0.4.11/manifest.json",
+        "packageUrl": "https://github.com/zxkill/afina-module-memory/releases/download/v0.4.11/module.zip",
+        "sha256": "e8efc7af58dd47ca1df4eef8fb166eae146ae3b2406b41de376f32a6285bbcb6",
+        "signature": "dQpKuaK0aA+mSuNqBBxB0y0oTvkizaZ7gEB6SQZd+WScc1Qr8N72Pc5wX1PZamzQUQmFQmn0N6N+ysyx33HzAQ=="
       }
     },
     {
