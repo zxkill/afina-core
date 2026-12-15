@@ -4,6 +4,7 @@ import dev.afina.core.events.EventBus
 import dev.afina.core.llm.*
 import dev.afina.core.chat.ConversationService
 import dev.afina.core.model.*
+import dev.afina.core.observability.DialogLog
 import dev.afina.core.observability.MetricsRegistry
 import dev.afina.core.observability.StructuredLog
 import dev.afina.core.observability.TraceTimer
@@ -61,6 +62,7 @@ class RequestOrchestrator(
     private val events: EventBus,
     private val metrics: MetricsRegistry,
     private val log: StructuredLog,
+    private val dialogLog: DialogLog? = null,
     private val deviceActions: DeviceActions,
     private val scheduler: TaskScheduler,
     private val diagnostics: () -> Map<String, Any?>,
@@ -71,6 +73,22 @@ class RequestOrchestrator(
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; explicitNulls = false }
 
     suspend fun handle(
+        request: CoreRequest,
+        wantAudio: Boolean = false,
+        onDelta: ((String) -> Unit)? = null,
+        onReasoning: ((String) -> Unit)? = null,
+        onTool: ((String) -> Unit)? = null,
+        onToolDone: ((String, Boolean) -> Unit)? = null,
+        onClientTool: (suspend (deviceId: String, tool: String, args: JsonObject, timeoutMs: Long) -> JsonObject?)? = null,
+    ): CoreResult {
+        val result = handleInternal(
+            request, wantAudio, onDelta, onReasoning, onTool, onToolDone, onClientTool,
+        )
+        dialogLog?.recordTurn(request, result)
+        return result
+    }
+
+    private suspend fun handleInternal(
         request: CoreRequest,
         wantAudio: Boolean = false,
         onDelta: ((String) -> Unit)? = null,
@@ -234,6 +252,12 @@ class RequestOrchestrator(
     }
 
     suspend fun confirm(confirmationId: String, principal: AuthenticatedPrincipal, approve: Boolean): CoreResult {
+        val result = confirmInternal(confirmationId, principal, approve)
+        dialogLog?.recordConfirm(confirmationId, approve, result)
+        return result
+    }
+
+    private suspend fun confirmInternal(confirmationId: String, principal: AuthenticatedPrincipal, approve: Boolean): CoreResult {
         if (accessLocked()) return errorResult("locked", "Афина заблокирована. Разблокируйте её на дашборде.")
         val pending = store.consumeConfirmation(confirmationId, principal.userId ?: return errorResult("user_required"))
             ?: return errorResult("confirmation_expired", "Подтверждение не найдено, истекло или уже использовано.")

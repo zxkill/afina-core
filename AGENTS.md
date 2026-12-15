@@ -167,6 +167,17 @@ python scripts/package_module.py ..\afina-module-weather --key ..\secrets\afina-
 5. Установить на Fold 5 и проверить `/health`, загрузку модулей и ключевые
    сценарии (текст + голос).
 
+## Диалоговый лог
+
+Для разбора реальных запросов и озвученных ответов ядро пишет локальный JSONL в
+app-specific external storage: `/sdcard/Android/data/dev.afina.core/files/logs/dialog.jsonl`
+(ротация в `dialog.jsonl.1` при 5 МБ). Записи `turn` содержат `request`,
+`reply` (озвучка), `displayText`, маршрут и статус; `confirm` — результат
+подтверждения. Файл не загружается в сеть и удаляется вместе с приложением.
+Забрать на ПК: `adb pull /sdcard/Android/data/dev.afina.core/files/logs/dialog.jsonl`.
+Секреты и токены в диалог не попадают; не коммить и не пересылай файл третьим
+лицам.
+
 ## Проверка на устройстве
 
 ```powershell

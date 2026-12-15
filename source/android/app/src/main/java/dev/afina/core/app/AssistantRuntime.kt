@@ -59,6 +59,9 @@ class AssistantRuntime(val context: Context) {
     val metrics = MetricsRegistry()
     val traces = RequestTraceStore()
     val log = StructuredLog(context, metrics)
+    val dialogLog = dev.afina.core.observability.DialogLog(
+        context.getExternalFilesDir("logs") ?: java.io.File(context.filesDir, "logs"),
+    )
     val events = EventBus(store, metrics)
     val auth = AuthService(store)
     val permissions = PermissionManager()
@@ -379,6 +382,7 @@ class AssistantRuntime(val context: Context) {
         events = events,
         metrics = metrics,
         log = log,
+        dialogLog = dialogLog,
         deviceActions = deviceActions,
         scheduler = scheduler,
         diagnostics = { diagnostics() },
@@ -786,6 +790,7 @@ class AssistantRuntime(val context: Context) {
     fun zone(): ZoneId = try { ZoneId.systemDefault() } catch (_: Throwable) { ZoneId.of("Europe/Moscow") }
 
     fun logExport(): File = log.logFile()
+    fun dialogLogFile(): File = dialogLog.logFile()
 
     /** Last log lines for the read-only server screen. Admin-only at the route. */
     fun recentLogs(limit: Int = 50, filter: String = ""): List<String> {
