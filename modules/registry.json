@@ -31,7 +31,7 @@
     {
       "id": "memory",
       "name": "Память",
-      "version": "0.1.1",
+      "version": "0.4.10",
       "author": "Afina Core",
       "description": "Личные факты, профиль, проекты и поиск на телефоне.",
       "category": "memory",
@@ -41,11 +41,11 @@
         "memory.personal.delete"
       ],
       "official": true,
-      "minServerVersion": "0.1.0",
+      "minServerVersion": "0.6.15",
       "repositoryUrl": "https://github.com/zxkill/afina-module-memory",
-      "manifestUrl": "https://raw.githubusercontent.com/zxkill/afina-module-memory/v0.1.1/manifest.json",
-      "sha256": "4d6ad50b69dca972b9101accaeab67f69ae01352c9b53053aac3ab9c71315b2a",
-      "signature": "jVrH+BEP6go+1Id7BncgV/P36083mNV1Ziulbsv3KJm2YAm0HqmoD9jcmceg7Rw94eEUhFAsKfkYOqvaXd5IDw==",
+      "manifestUrl": "https://raw.githubusercontent.com/zxkill/afina-module-memory/v0.4.10/manifest.json",
+      "sha256": "87297b631679319a2d803cd625ee2aa7e47d32e33a0d7f2901dfc716a8c3fbf4",
+      "signature": "ho40n+O+0u+KlR/0xRsMxkEtjfa+ltzufGttKlpqyWnDl8U37tfSyEOy6KHU9HM+ShBuTk2buieRCwwUJGt2BA==",
       "executable": {
         "version": "0.4.10",
         "minServerVersion": "0.6.15",
