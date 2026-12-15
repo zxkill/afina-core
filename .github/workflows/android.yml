@@ -32,6 +32,12 @@ jobs:
             sleep $((attempt * 20))
           done
           exit 1
+      - name: Build contract fixture module
+        run: |
+          ./source/android/gradlew --no-daemon -p scripts/module-build \
+            "-PmoduleDir=$GITHUB_WORKSPACE/source/android/contract-fixture" \
+            "-PcoreSdk=$GITHUB_WORKSPACE/source/android/app/build/intermediates/compile_app_classes_jar/debug/bundleDebugClassesToCompileJar/classes.jar" \
+            "-PbuildToolsVersion=35.0.0" moduleDex
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: afina-core-debug

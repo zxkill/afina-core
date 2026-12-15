@@ -61,6 +61,20 @@ class ModuleContractV2Test {
         assertTrue(ModuleManifests.validate(tooLong).errors.any { it.startsWith("bad_tool_title") })
     }
 
+    @Test fun contractFixtureManifestUsesV11Fields() {
+        val candidates = listOf(
+            java.io.File("../contract-fixture/manifest.json"),
+            java.io.File("source/android/contract-fixture/manifest.json"),
+        )
+        val file = candidates.firstOrNull { it.isFile }
+        assertNotNull("contract fixture manifest not found", file)
+        val parsed = ModuleManifests.parse(file!!.readText())
+        assertEquals("contract.fixture", parsed.id)
+        assertTrue(parsed.requiresUser)
+        assertEquals("Проверка контракта", parsed.tools.single().title)
+        assertEquals(1, parsed.sdkVersion)
+    }
+
     @Test fun oldToolCallResultJvmSignaturesRemain() {
         // Modules compiled before displayText/modelText call the 6-parameter
         // constructor directly. Keep the binary slot alive even though Kotlin
