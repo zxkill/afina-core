@@ -145,7 +145,9 @@ python scripts/package_module.py ..\afina-module-weather --key ..\secrets\afina-
 Опубликуй GitHub Release модуля с этими тремя файлами, затем обнови
 `modules/registry.json`: `version`, `manifestUrl`, `packageUrl`, `sha256`,
 `signature`, при необходимости `minServerVersion`. После этого запушь `main`.
-Если нужен офлайн-каталог в APK — выпусти патч ядра: в него попадёт registry.
+Это обновление только данных каталога: не поднимай версию ядра и не собирай APK
+ради релиза модуля. Встроенный `assets/registry.json` — офлайн-fallback; онлайн
+ядро читает `modules/registry.json` с `main` и force-refresh при установке.
 
 ## Релиз ядра
 
