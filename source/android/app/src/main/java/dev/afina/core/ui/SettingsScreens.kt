@@ -4,6 +4,7 @@ package dev.afina.core.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -766,6 +767,37 @@ private fun LlmScreen(api: LocalApi, message: (String) -> Unit) {
                         } catch (e: Throwable) { error = friendlyError(e) }
                     }
                 }) { Text(if (selected) "✓ $label" else label) }
+            }
+        }
+        HorizontalDivider(Modifier.padding(vertical = 12.dp))
+        Text("Рассуждение модели", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "Авто — короткие команды и действия без рассуждения, объяснения и поиск — с разумным бюджетом. " +
+                "Выкл — максимально быстро, без рассуждения для моделей, где это поддерживается.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            val currentReasoning = cfg?.s("reasoningMode") ?: "auto"
+            listOf(
+                "auto" to "Авто", "off" to "Выкл", "low" to "Низкий",
+                "medium" to "Средний", "high" to "Высокий",
+            ).forEach { (m, label) ->
+                val selected = currentReasoning == m
+                OutlinedButton(
+                    enabled = strongReady,
+                    onClick = {
+                        scope.launch {
+                            try {
+                                api.setReasoningMode(m)
+                                message("Рассуждение: $label")
+                                load()
+                            } catch (e: Throwable) { error = friendlyError(e) }
+                        }
+                    },
+                ) { Text(if (selected) "✓ $label" else label) }
             }
         }
     }

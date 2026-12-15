@@ -52,6 +52,8 @@ data class ToolResult(
     val confirmationPrompt: String? = null,
     val displayText: String? = null,
     val modelText: String? = null,
+    /** Module's short spoken phrase; used as a concise confirmation after actions. */
+    val speech: String? = null,
 )
 
 interface Tool {

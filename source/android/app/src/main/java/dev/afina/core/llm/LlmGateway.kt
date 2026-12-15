@@ -1520,7 +1520,9 @@ class LlmGateway(
                 put("max_tokens", p.maxOutputTokens.coerceAtMost(config.maxOutputTokens))
                 if (tools.isNotEmpty()) put("tools", toolSpecs(tools))
                 if (streaming) put("stream", true)
-                if (!p.reasoningEffort.isBlank()) put("reasoning_effort", p.reasoningEffort)
+                ReasoningPolicy.requestEffort(p.vendor, p.model, p.reasoningEffort)?.let {
+                    put("reasoning_effort", it)
+                }
             }
             val job = currentCoroutineContext()[kotlinx.coroutines.Job]
             job?.invokeOnCompletion {

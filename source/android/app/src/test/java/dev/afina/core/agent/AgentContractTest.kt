@@ -82,6 +82,22 @@ class AgentContractTest {
         assertEquals(calls.map { it.id }.sorted(), resumed.map { it.first.id }.sorted())
     }
 
+    @Test fun verboseActionSummaryFallsBackToShortModuleSpeech() {
+        val speech = "Готово, я удалила 3 письма."
+        assertEquals(speech, preferShortActionReply(
+            "Готово! Я удалила три письма:\n1. Новый заказ\n2. Второй заказ\n3. Третий заказ",
+            speech,
+        ))
+        assertEquals(speech, preferShortActionReply(
+            "Я удалила следующие письма: Новый заказ, Второй заказ, Третий заказ, и всё готово",
+            speech,
+        ))
+        assertEquals("Готово, я удалила три письма.", preferShortActionReply(
+            "Готово, я удалила три письма.", speech,
+        ))
+        assertEquals("Без списка.", preferShortActionReply("Без списка.", null))
+    }
+
     @Test fun contextLimitKeepsInstructionsRequestAndToolPairs() {
         val calls = listOf(LlmToolCall("a", "lookup", "{}"), LlmToolCall("b", "lookup", "{}"))
         val messages = listOf(LlmMessage("system", "instructions"), LlmMessage("assistant", "x".repeat(300)),

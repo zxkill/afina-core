@@ -277,10 +277,14 @@ class LocalApi(private val runtime: AssistantRuntime) {
         postJson("/v1/llm/check", emptyMap<String, String>(), token, replay = true)
     }
 
-    suspend fun setAssistantMode(mode: String): JsonObject = withContext(Dispatchers.IO) {
+    suspend fun setAssistantMode(mode: String): JsonObject = updateLlmConfigField("mode", mode)
+
+    suspend fun setReasoningMode(mode: String): JsonObject = updateLlmConfigField("reasoningMode", mode)
+
+    private suspend fun updateLlmConfigField(key: String, value: String): JsonObject = withContext(Dispatchers.IO) {
         val strong = strongToken() ?: throw ApiCallException(0, "step_up_required", "Сначала выполните step-up")
         val cfg = llmConfig()
-        val body = JsonObject(cfg.toMutableMap().apply { put("mode", JsonPrimitive(mode)) })
+        val body = JsonObject(cfg.toMutableMap().apply { put(key, JsonPrimitive(value)) })
         putJson("/v1/admin/llm/config", body, strong, replay = true)
     }
 
