@@ -505,7 +505,7 @@ class IntentRouter(private val clock: () -> Long = { System.currentTimeMillis() 
 
 
     private fun explicitToolRequest(t: String): Boolean =
-        rx("(инструмент|tool|device_status|get_time|get_date|calculator|калькулятор|посчитай|вычисли|memory_search|memory_write|skill_discovery|device_control)").containsMatchIn(t)
+        rx("(инструмент|tool|device_status|get_time|get_date|calculator|калькулятор|посчитай|вычисли|skill_discovery|device_control)").containsMatchIn(t)
 
     private fun personalStatement(t: String): Boolean =
         rx("(меня зовут|я работаю|я живу|я переехал|я переехала|день рождения|я предпочитаю|я не люблю|я люблю|у меня есть|я родился|я родилась|мо[йя] (город|адрес|профессия|работ))").containsMatchIn(t)
