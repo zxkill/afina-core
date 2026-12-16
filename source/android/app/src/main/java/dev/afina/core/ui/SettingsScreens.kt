@@ -657,6 +657,7 @@ private fun LlmScreen(api: LocalApi, message: (String) -> Unit) {
             Text("Изменения профиля разрешены на 5 минут.", color = MaterialTheme.colorScheme.primary)
         }
         val active = cfg?.s("defaultProviderId")
+        val fallbackId = cfg?.s("fallbackProviderId")
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("Провайдеры", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
             TextButton(
@@ -673,6 +674,10 @@ private fun LlmScreen(api: LocalApi, message: (String) -> Unit) {
                 },
             ) { Text("Добавить") }
         }
+        if (!fallbackId.isNullOrBlank()) {
+            Text("Резерв при сбое: $fallbackId", style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         cfg?.arr("providers")?.forEach { el ->
             val p = el.jsonObject
             val id = p.s("id") ?: return@forEach
@@ -685,6 +690,7 @@ private fun LlmScreen(api: LocalApi, message: (String) -> Unit) {
                     Text(name, style = MaterialTheme.typography.titleMedium)
                     Text("${p.s("vendor") ?: ""} • $model", style = MaterialTheme.typography.bodySmall)
                     if (id == active) Text("Активный профиль", color = MaterialTheme.colorScheme.primary)
+                    if (id == fallbackId) Text("Резервный профиль", color = MaterialTheme.colorScheme.primary)
                     if (!key && !keyless) Text("Ключ не настроен", color = MaterialTheme.colorScheme.error)
                     if (keyless) Text("Без ключа: бесплатный маршрутизатор", style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.primary)
@@ -711,6 +717,18 @@ private fun LlmScreen(api: LocalApi, message: (String) -> Unit) {
                                 finally { busy = null }
                             }
                         }, enabled = busy == null) { Text(if (busy == id) "…" else "Сделать активным") }
+                        TextButton(
+                            enabled = strongReady,
+                            onClick = {
+                                scope.launch {
+                                    try {
+                                        api.selectLlmFallback(id)
+                                        message("Резервный профиль: $name")
+                                        load()
+                                    } catch (e: Throwable) { error = friendlyError(e) }
+                                }
+                            },
+                        ) { Text(if (id == fallbackId) "Резервный ✓" else "Сделать резервным") }
                         TextButton(onClick = {
                             scope.launch {
                                 try {

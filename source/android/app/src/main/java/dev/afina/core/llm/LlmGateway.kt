@@ -278,11 +278,9 @@ class LlmGateway(
         "agentTimeoutMs" to config.agentTimeoutMs,
         "attemptTimeoutMs" to config.attemptTimeoutMs,
         "providers" to config.providers.joinToString("; ") { p ->
-            "${p.id}|${p.vendor}|${p.model}|enabled=${p.enabled}|type=${p.type}" +
-                "|requiresKey=${p.requiresApiKey}|hasKey=${p.apiKey.isNotBlank() || p.apiKey2.isNotBlank()}" +
-                "|keys=${listOf(p.apiKey, p.apiKey2).count { it.isNotBlank() }}" +
-                "|tools=${p.supportsTools}|stream=${p.supportsStreaming}" +
-                "|connectMs=${p.connectTimeoutMs}|readMs=${p.readTimeoutMs}|last=${p.lastCheckStatus}"
+            "${p.id}|${p.model}|enabled=${p.enabled}|key=${p.requiresApiKey}" +
+                "|hasKey=${p.apiKey.isNotBlank() || p.apiKey2.isNotBlank()}|keys=${listOf(p.apiKey, p.apiKey2).count { it.isNotBlank() }}" +
+                "|tools=${p.supportsTools}|last=${p.lastCheckStatus}"
         },
     )
 
