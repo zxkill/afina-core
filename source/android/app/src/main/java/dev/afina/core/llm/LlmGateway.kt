@@ -9,9 +9,11 @@ import dev.afina.core.observability.StructuredLog
 import dev.afina.core.storage.CoreStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.*
@@ -147,6 +149,8 @@ data class LlmConfig(
     val maxAgentToolCalls: Int = 8,
     val maxParallelTools: Int = 4,
     val agentTimeoutMs: Int = 120_000,
+    /** One provider attempt is cancelled after this limit so the fallback can answer. */
+    val attemptTimeoutMs: Int = 30_000,
     val maxToolResultChars: Int = 6000,
     val mode: String = "normal",
     val reasoningMode: String = "auto",
@@ -233,7 +237,8 @@ data class ProviderSnapshot(
     val maxParallelTools: Int,
     val maxToolResultChars: Int,
     val agentTimeoutMs: Int,
-    val fallbackAllowed: Boolean = false,
+    val attemptTimeoutMs: Int = 30_000,
+    val fallbackAllowed: Boolean = true,
     val mode: String = "normal",
 )
 
@@ -257,6 +262,29 @@ class LlmGateway(
     private val lastResponses = java.util.concurrent.ConcurrentHashMap<String, LlmResponse>()
     private val attemptLog = java.util.concurrent.ConcurrentHashMap<String, MutableList<LlmAttempt>>()
     private val diagnosticWrites = java.util.concurrent.atomic.AtomicInteger()
+
+    init {
+        log?.info("llm_config", configSummary())
+    }
+
+    /** Privacy-safe provider configuration summary for diagnostics and error logs. */
+    private fun configSummary(): Map<String, Any?> = mapOf(
+        "enabled" to config.enabled,
+        "defaultProviderId" to config.defaultProviderId,
+        "fallbackProviderId" to config.fallbackProviderId.orEmpty(),
+        "taskProfiles" to config.taskProfiles.entries.joinToString(",") { "${it.key}=${it.value}" },
+        "mode" to config.mode,
+        "reasoningMode" to config.reasoningMode,
+        "agentTimeoutMs" to config.agentTimeoutMs,
+        "attemptTimeoutMs" to config.attemptTimeoutMs,
+        "providers" to config.providers.joinToString("; ") { p ->
+            "${p.id}|${p.vendor}|${p.model}|enabled=${p.enabled}|type=${p.type}" +
+                "|requiresKey=${p.requiresApiKey}|hasKey=${p.apiKey.isNotBlank() || p.apiKey2.isNotBlank()}" +
+                "|keys=${listOf(p.apiKey, p.apiKey2).count { it.isNotBlank() }}" +
+                "|tools=${p.supportsTools}|stream=${p.supportsStreaming}" +
+                "|connectMs=${p.connectTimeoutMs}|readMs=${p.readTimeoutMs}|last=${p.lastCheckStatus}"
+        },
+    )
 
     private data class KeyState(
         var active: Int = 0,
@@ -571,8 +599,8 @@ class LlmGateway(
             backgroundDailyLimitUsd = config.backgroundDailyLimitUsd,
             maxIterations = config.maxAgentIterations, maxToolCalls = config.maxAgentToolCalls,
             maxParallelTools = config.maxParallelTools, maxToolResultChars = config.maxToolResultChars,
-            agentTimeoutMs = config.agentTimeoutMs,
-            fallbackAllowed = !p.requiresApiKey || (autoSelect && !hasExplicitTaskProfile(category)),
+            agentTimeoutMs = config.agentTimeoutMs, attemptTimeoutMs = config.attemptTimeoutMs,
+            fallbackAllowed = true,
             mode = config.mode,
         )
     }
@@ -652,6 +680,7 @@ class LlmGateway(
         config = normalized
         store.saveLlmConfig(json.encodeToString(normalized))
         metrics.inc("llm.config_updates")
+        log?.info("llm_config_changed", configSummary())
     }
 
     fun publicConfig(): JsonObject = buildJsonObject {
@@ -670,6 +699,7 @@ class LlmGateway(
         put("maxAgentToolCalls", config.maxAgentToolCalls)
         put("maxParallelTools", config.maxParallelTools)
         put("agentTimeoutMs", config.agentTimeoutMs)
+        put("attemptTimeoutMs", config.attemptTimeoutMs)
         put("maxToolResultChars", config.maxToolResultChars)
         put("mode", config.mode)
         put("reasoningMode", config.reasoningMode)
@@ -911,9 +941,10 @@ class LlmGateway(
             userDailyLimitUsd = snapshot.userDailyLimitUsd,
             backgroundDailyLimitUsd = snapshot.backgroundDailyLimitUsd,
             maxOutputTokens = snapshot.maxOutputTokens,
+            attemptTimeoutMs = snapshot.attemptTimeoutMs,
         ) else config
         checkBudget(effectiveConfig)
-        val configuredFallback = if (allowFallback && (snapshot == null || snapshot.fallbackAllowed)) {
+        val configuredFallback = if (allowFallback) {
             provider(config.fallbackProviderId)?.takeIf { category != "agent" || it.supportsTools }
         } else null
         val primary = try {
@@ -936,15 +967,13 @@ class LlmGateway(
         )
         lastReasoning[requestId] = reasoning
         val primaryForCall = primary.copy(reasoningEffort = reasoning)
-        val fallbacks = if (allowFallback && (snapshot == null || snapshot.fallbackAllowed)) {
+        val fallbacks = if (allowFallback) {
             buildList {
                 configuredFallback?.let { add(it) }
-                // A new dialogue task may try other opted-in free providers.
-                // A task snapshot may do the same only before visible output;
-                // callWithFallback blocks switching after text or a tool call.
-                if (snapshot == null || snapshot.fallbackAllowed) {
-                    addAll(autoCandidates(primaryForCall, category))
-                }
+                // Paid/custom profiles never join automatically; configured
+                // fallback and opted-in free providers do, even for a snapshot
+                // with an explicit task profile.
+                addAll(autoCandidates(primaryForCall, category))
             }
                 .filter { it.id != primaryForCall.id }
                 .distinctBy { it.id }
@@ -952,6 +981,24 @@ class LlmGateway(
                 .take(3)
                 .map { it.copy(reasoningEffort = reasoning) }
         } else emptyList()
+        val planNow = System.currentTimeMillis()
+        log?.info("llm_fallback_plan", mapOf(
+            "primaryId" to primaryForCall.id,
+            "primaryModel" to primaryForCall.model,
+            "primaryState" to health.state(primaryForCall.id).let { s ->
+                if (s.cooling(planNow)) "cooling:${s.remainingMs(planNow)}ms" else "ready"
+            },
+            "snapshot" to (snapshot != null),
+            "configuredFallbackId" to configuredFallback?.id.orEmpty(),
+            "fallbackIds" to fallbacks.joinToString(",") { f ->
+                "${f.id}:${health.state(f.id).let { s ->
+                    if (s.cooling(planNow)) "cooling:${s.remainingMs(planNow)}ms" else "ready"
+                }}"
+            },
+            "allProviders" to config.providers.joinToString(",") { p ->
+                "${p.id}:enabled=${p.enabled}:key=${p.requiresApiKey}:creds=${hasCredentials(p)}"
+            },
+        ), requestId)
         val estimate = estimatedCost(trimmed, primaryForCall, effectiveConfig)
         if (!budget.reserve(requestId, userId, category, estimate, effectiveConfig)) {
             metrics.inc("llm.budget_reservation_denied")
@@ -1026,6 +1073,7 @@ class LlmGateway(
             metrics.inc("llm.primary_cooling_skips")
             log?.warn("llm_primary_cooling", mapOf(
                 "providerId" to primary.id,
+                "model" to primary.model,
                 "cooldownRemainingMs" to remaining,
                 "fallback" to usableFallbacks.joinToString(",") { it.id },
             ), requestId)
@@ -1036,6 +1084,12 @@ class LlmGateway(
                     userId, category, sessionId, cfg, primary.id,
                 )
             }
+            log?.warn("llm_no_available_fallback", mapOf(
+                "providerId" to primary.id,
+                "model" to primary.model,
+                "cooldownRemainingMs" to remaining,
+                "reason" to "primary cooling and no fallback is ready",
+            ), requestId)
             throw LlmException(
                 "provider_cooling",
                 "provider ${primary.id} is cooling down for ${remaining / 1000}s",
@@ -1061,6 +1115,14 @@ class LlmGateway(
                     retryable = true,
                 )
             }
+            log?.warn("llm_primary_failed", mapOf(
+                "providerId" to primary.id,
+                "model" to primary.model,
+                "code" to ((e as? LlmException)?.code ?: "error"),
+                "error" to (e.message ?: e.javaClass.simpleName).take(200),
+                "partialVisible" to state.partialVisible,
+                "fallback" to usableFallbacks.joinToString(",") { it.id },
+            ), requestId)
             if (usableFallbacks.isNotEmpty()) {
                 Log.w(
                     "LlmGateway",
@@ -1092,6 +1154,11 @@ class LlmGateway(
         var last: Throwable? = null
         for (provider in fallbacks) {
             metrics.inc("llm.fallback_used")
+            log?.info("llm_fallback_started", mapOf(
+                "providerId" to provider.id,
+                "model" to provider.model,
+                "primaryId" to primaryId,
+            ), requestId)
             try {
                 return callTracked(
                     provider, messages, requestId, tools, onDelta, onReasoning,
@@ -1104,8 +1171,10 @@ class LlmGateway(
                 metrics.inc("llm.fallback_failures")
                 log?.warn("llm_fallback_failed", mapOf(
                     "providerId" to provider.id,
+                    "model" to provider.model,
                     "primary" to primaryId,
-                    "error" to (e.message ?: e.javaClass.simpleName).take(160),
+                    "code" to ((e as? LlmException)?.code ?: "error"),
+                    "error" to (e.message ?: e.javaClass.simpleName).take(200),
                 ), requestId)
             }
         }
@@ -1145,19 +1214,52 @@ class LlmGateway(
                 }
             }
         }
+        val attemptTimeoutMs = minOf(
+            p.readTimeoutMs.toLong().coerceAtLeast(5_000L),
+            cfg.attemptTimeoutMs.toLong().coerceIn(5_000L, 300_000L),
+        )
         try {
-            val response = callProvider(
-                p, messages, requestId, tools, trackedDelta, onReasoning,
-                userId, category, sessionId, cfg,
-                onToolSeen = { state.streamedTool = true },
-            )
+            val response = withTimeout(attemptTimeoutMs) {
+                callProvider(
+                    p, messages, requestId, tools, trackedDelta, onReasoning,
+                    userId, category, sessionId, cfg,
+                    onToolSeen = { state.streamedTool = true },
+                )
+            }
             health.markSuccess(
                 p.id,
                 if (firstDeltaAt > 0L) (firstDeltaAt - started) / 1e6 else null,
             )
             recordAttempt(requestId, p, started, true, "", fallback)
+            log?.info("llm_attempt", mapOf(
+                "providerId" to p.id,
+                "model" to p.model,
+                "latencyMs" to ((System.nanoTime() - started) / 1e6).toLong(),
+                "ok" to true,
+                "fallback" to fallback,
+            ), requestId)
             return response
         } catch (e: CancellationException) {
+            if (e is TimeoutCancellationException) {
+                val ex = LlmException(
+                    "llm_timeout",
+                    "provider ${p.id} timed out after ${attemptTimeoutMs}ms",
+                    retryable = true,
+                )
+                health.markFailure(p.id, ex.code, ex.message.orEmpty(), ex.retryAfterMs)
+                metrics.inc("llm.attempt_failures")
+                recordAttempt(requestId, p, started, false, ex.code, fallback)
+                log?.warn("llm_attempt_failed", mapOf(
+                    "providerId" to p.id,
+                    "model" to p.model,
+                    "latencyMs" to ((System.nanoTime() - started) / 1e6).toLong(),
+                    "code" to ex.code,
+                    "error" to ex.message.orEmpty().take(200),
+                    "fallback" to fallback,
+                    "partialVisible" to state.partialVisible,
+                ), requestId)
+                throw ex
+            }
             throw e
         } catch (e: Throwable) {
             val ex = e as? LlmException
@@ -1165,6 +1267,15 @@ class LlmGateway(
             health.markFailure(p.id, ex.code, ex.message.orEmpty(), ex.retryAfterMs)
             metrics.inc("llm.attempt_failures")
             recordAttempt(requestId, p, started, false, ex.code, fallback)
+            log?.warn("llm_attempt_failed", mapOf(
+                "providerId" to p.id,
+                "model" to p.model,
+                "latencyMs" to ((System.nanoTime() - started) / 1e6).toLong(),
+                "code" to ex.code,
+                "error" to (ex.message ?: e.javaClass.simpleName).take(200),
+                "fallback" to fallback,
+                "partialVisible" to state.partialVisible,
+            ), requestId)
             throw ex
         }
     }

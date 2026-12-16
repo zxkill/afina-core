@@ -22,6 +22,10 @@ class StructuredLog(context: Context, private val metrics: MetricsRegistry) {
     private val dir = File(context.filesDir, "logs").apply { mkdirs() }
     private val file = File(dir, "core.jsonl")
     private val errorFile = File(dir, "errors.jsonl")
+    /** Privacy-safe technical events are mirrored for adb diagnostics on a release build. */
+    private val externalDir = context.getExternalFilesDir("logs")
+    private val externalFile: File? = externalDir?.let { File(it, "core.jsonl") }
+    private val externalErrorFile: File? = externalDir?.let { File(it, "errors.jsonl") }
     private val lock = Any()
     private val errors = ErrorRing()
     private val json = Json { encodeDefaults = true }
@@ -47,11 +51,11 @@ class StructuredLog(context: Context, private val metrics: MetricsRegistry) {
 
     fun logFile(): File = file
     fun errorLogFile(): File = errorFile
+    fun externalLogFile(): File? = externalFile
 
     private fun write(target: File, level: String, event: String, fields: Map<String, Any?>,
                       requestId: String?, error: String?) {
         synchronized(lock) {
-            rotateIfNeeded(target)
             val obj = buildJsonObject {
                 put("ts", iso.format(Date()))
                 put("level", level)
@@ -63,8 +67,17 @@ class StructuredLog(context: Context, private val metrics: MetricsRegistry) {
                     put(k, primitive(v))
                 }
             }
-            FileWriter(target, true).use { it.append(json.encodeToString(JsonObject.serializer(), obj)).append('\n') }
+            val line = json.encodeToString(JsonObject.serializer(), obj)
+            appendLine(target, line)
+            val mirror = if (target == errorFile) externalErrorFile else externalFile
+            if (mirror != null && mirror != target) appendLine(mirror, line)
         }
+    }
+
+    private fun appendLine(target: File, line: String) {
+        target.parentFile?.mkdirs()
+        rotateIfNeeded(target)
+        FileWriter(target, Charsets.UTF_8, true).use { it.append(line).append('\n') }
     }
 
     private fun primitive(v: Any?): JsonPrimitive = when (v) {

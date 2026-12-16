@@ -219,7 +219,11 @@ class RequestOrchestrator(
             )
         } catch (e: LlmException) {
             metrics.inc("llm.errors")
-            log.warn("llm_error", mapOf("code" to e.code, "retryable" to e.retryable), requestId)
+            log.warn("llm_error", mapOf(
+                "code" to e.code,
+                "retryable" to e.retryable,
+                "message" to (e.message ?: "").take(200),
+            ), requestId)
             return base(req, effective).copy(
                 status = CoreStatus.ERROR,
                 text = llmFailureText(e),

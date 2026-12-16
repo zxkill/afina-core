@@ -175,6 +175,10 @@ app-specific external storage: `/sdcard/Android/data/dev.afina.core/files/logs/d
 `reply` (озвучка), `displayText`, маршрут и статус; `confirm` — результат
 подтверждения. Файл не загружается в сеть и удаляется вместе с приложением.
 Забрать на ПК: `adb pull /sdcard/Android/data/dev.afina.core/files/logs/dialog.jsonl`.
+Рядом зеркалируются privacy-safe технические логи `core.jsonl` и `errors.jsonl`
+(события `llm_config`, `llm_fallback_plan`, `llm_attempt`, `llm_attempt_failed`,
+`llm_primary_failed`, `llm_primary_cooling`, `llm_no_available_fallback`,
+`llm_fallback_started`, `llm_error`; без ключей и текстов запросов).
 Секреты и токены в диалог не попадают; не коммить и не пересылай файл третьим
 лицам.
 
