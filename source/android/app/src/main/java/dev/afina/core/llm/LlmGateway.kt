@@ -1758,7 +1758,13 @@ internal fun trimAgentMessages(messages: List<LlmMessage>, maxChars: Int): List<
     val steps = messages.drop(user + 1)
     var budget = maxChars - current.content.length
     if (budget < 1) throw LlmException("agent_context", "request exceeds agent context")
-    val instructions = system.content.take(if (steps.isEmpty()) budget else maxOf(1, budget * 2 / 3))
+    val systemLength = system.content.length
+    val instructionLimit = if (steps.isEmpty()) budget else {
+        val minimumForSteps = steps.size
+        if (systemLength <= budget - minimumForSteps) systemLength
+        else maxOf(1, budget * 2 / 3)
+    }
+    val instructions = system.content.take(instructionLimit)
     budget -= instructions.length
     val reduced = steps.asReversed().mapIndexed { index, step ->
         val share = budget / (steps.size - index)

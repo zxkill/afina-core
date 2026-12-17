@@ -1177,6 +1177,10 @@ fun CapabilitiesScreen(
         }
 
         Text("Афина", style = MaterialTheme.typography.titleMedium)
+        PanelLink(
+            AppLanguage.t("Характер Афины", "Afina's character"),
+            AppLanguage.t("Тон, обращение, возражения, юмор и инициатива", "Tone, address, disagreement, humor and initiative"),
+        ) { onOpenPage("personality") }
         PanelLink("Голосовая активация", "Имя, сигнал, строгая проверка, микрофон") { onOpenPage("wake") }
         PanelLink("Речь и голос", "TTS-движок, голос, скорость") { onOpenPage("speech") }
         PanelLink("Голосовые образцы", "Регистрация голоса владельца и членов семьи") { onOpenPage("voice") }

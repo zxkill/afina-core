@@ -66,6 +66,10 @@ fun SettingsScreen(runtime: AssistantRuntime, api: LocalApi, onPage: (String) ->
         Spacer(Modifier.height(12.dp))
         SettingCard("Профиль", "Пользователь, пароль, выход") { onPage("profile") }
         SettingCard("Язык интерфейса", "Русский или English") { onPage("language") }
+        SettingCard(
+            AppLanguage.t("Характер Афины", "Afina's character"),
+            AppLanguage.t("Тон, обращение, возражения, юмор и инициатива", "Tone, address, disagreement, humor and initiative"),
+        ) { onPage("personality") }
         SettingCard("Пользователи", "Создание и роли членов семьи") { onPage("users") }
         SettingCard("Голос", "Регистрация голосовых образцов") { onPage("voice") }
         SettingCard("Голосовая активация", "Афина, сигнал, строгая проверка голоса") { onPage("wake") }
@@ -115,6 +119,7 @@ fun SettingsDetailScreen(
             when (page) {
                 "profile" -> ProfileScreen(runtime, api, onLogout, message)
                 "language" -> LanguageScreen(runtime)
+                "personality" -> PersonalityScreen(runtime, message)
                 "users" -> UsersScreen(api, message)
                 "voice" -> VoiceEnrollmentScreen(runtime, api, message)
                 "wake" -> WakeSettingsScreen(runtime, message)
@@ -143,6 +148,7 @@ fun SettingsDetailScreen(
 private fun pageTitle(page: String) = when (page) {
     "profile" -> "Профиль"
     "language" -> "Язык интерфейса"
+    "personality" -> AppLanguage.t("Характер Афины", "Afina's character")
     "users" -> "Пользователи"
     "voice" -> "Голос"
     "wake" -> "Голосовая активация"

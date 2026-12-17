@@ -5,6 +5,8 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import dev.afina.core.model.*
+import dev.afina.core.personality.PersonalityConfig
+import dev.afina.core.personality.PersonalityProfile
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -136,6 +138,9 @@ class CoreStore(context: Context) : SQLiteOpenHelper(context, "core.db", null, 8
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        try {
+            db.execSQL("CREATE TABLE IF NOT EXISTS personality_config(id INTEGER PRIMARY KEY CHECK(id=1), name TEXT, config_json TEXT, updated_at INTEGER)")
+        } catch (_: Throwable) {}
         if (oldVersion < 3) {
             fun table(sql: String) { try { db.execSQL(sql) } catch (_: Throwable) {} }
             table("ALTER TABLE users ADD COLUMN failed_attempts INTEGER DEFAULT 0")
@@ -384,10 +389,55 @@ class CoreStore(context: Context) : SQLiteOpenHelper(context, "core.db", null, 8
         // The first owner is created through the local onboarding UI.
         db.insertWithOnConflict("personality_config", null, ContentValues().apply {
             put("id", 1); put("name", "Компаньон")
-            put("config_json", "{\"tone\":\"calm, precise, honest\",\"initiative\":\"low\"}")
+            put("config_json", PersonalityConfig.encode(PersonalityConfig.defaults()))
             put("updated_at", now)
         }, SQLiteDatabase.CONFLICT_IGNORE)
     }
+
+    // ------------------------------------------------------------ personality
+
+    /**
+     * One installation-wide character row (id=1). Old rows are decoded
+     * tolerantly, and a missing/corrupt row yields the starter profile without
+     * touching any user, module or provider settings.
+     */
+    fun loadPersonalityProfile(): PersonalityProfile {
+        val raw = try {
+            val c = readableDatabase.rawQuery("SELECT config_json FROM personality_config WHERE id=1", null)
+            try {
+                if (c.moveToFirst() && !c.isNull(0)) c.getString(0) else null
+            } finally { c.close() }
+        } catch (_: Throwable) {
+            null
+        }
+        return PersonalityConfig.decode(raw)
+    }
+
+    fun savePersonalityProfile(profile: PersonalityProfile): PersonalityProfile {
+        val normalized = PersonalityConfig.normalize(profile)
+        val now = System.currentTimeMillis()
+        val db = writableDatabase
+        val values = ContentValues().apply {
+            put("config_json", PersonalityConfig.encode(normalized))
+            put("updated_at", now)
+        }
+        val updated = try {
+            db.update("personality_config", values, "id=1", null)
+        } catch (_: Throwable) {
+            -1
+        }
+        if (updated <= 0) {
+            try {
+                db.execSQL("CREATE TABLE IF NOT EXISTS personality_config(id INTEGER PRIMARY KEY CHECK(id=1), name TEXT, config_json TEXT, updated_at INTEGER)")
+                db.insertWithOnConflict("personality_config", null, ContentValues(values).apply {
+                    put("id", 1); put("name", "Компаньон")
+                }, SQLiteDatabase.CONFLICT_REPLACE)
+            } catch (_: Throwable) {}
+        }
+        return normalized
+    }
+
+    fun resetPersonalityProfile(): PersonalityProfile = savePersonalityProfile(PersonalityConfig.defaults())
 
     // ---------------------------------------------------------------- users
 

@@ -1,6 +1,9 @@
 package dev.afina.core.skills
 
 import dev.afina.core.model.*
+import dev.afina.core.personality.PersonalityAddress
+import dev.afina.core.personality.PersonalityProfile
+import dev.afina.core.personality.PersonalityTone
 import dev.afina.core.router.Calculator
 
 class CalculatorSkill : Skill {
@@ -41,18 +44,44 @@ class SmallTalkSkill : Skill {
         val name = context.request.effectiveUserId
             ?.let { context.store.getUser(it)?.displayName }
             ?.takeIf { context.request.principal.role != Role.GUEST }
-        val text = text(context.params["_intent"], name)
+        val profile = context.store.loadPersonalityProfile()
+        val text = text(context.params["_intent"], name, profile)
         return SkillOutcome(text)
     }
 
     companion object {
-        fun text(intent: String?, name: String?): String = when (intent) {
-            "smalltalk.greeting" -> if (name != null) "Здравствуйте, $name. Чем помочь?" else "Здравствуйте. Чем помочь?"
-            "smalltalk.thanks" -> "Пожалуйста."
-            "smalltalk.wellbeing" -> "Всё в порядке, спасибо. Чем помочь?"
-            "smalltalk.identity" -> "Я Афина, ваш персональный помощник. Помогаю с повседневными делами: временем, напоминаниями, списками и установленными модулями. Скажите, что нужно."
-            "smalltalk.help" -> "Могу подсказать время и дату, посчитать, поставить напоминание и помочь с установленными модулями. Просто скажите, что нужно."
-            else -> "Готов помочь."
+        fun text(
+            intent: String?,
+            name: String?,
+            profile: PersonalityProfile = PersonalityProfile(),
+        ): String {
+            val informal = profile.address == PersonalityAddress.INFORMAL
+            val friendly = profile.tone == PersonalityTone.FRIENDLY
+            return when (intent) {
+                "smalltalk.greeting" -> when {
+                    informal && friendly ->
+                        if (name != null) "Привет, $name! Как ты?" else "Привет! Как ты?"
+                    informal && !friendly ->
+                        if (name != null) "Здравствуй, $name. Чем помочь?" else "Здравствуй. Чем помочь?"
+                    !informal && friendly ->
+                        if (name != null) "Здравствуйте, $name! Как вы?" else "Здравствуйте! Как вы?"
+                    else ->
+                        if (name != null) "Здравствуйте, $name. Чем помочь?" else "Здравствуйте. Чем помочь?"
+                }
+                "smalltalk.thanks" -> if (friendly) "Пожалуйста! Рада помочь." else "Пожалуйста."
+                "smalltalk.wellbeing" -> when {
+                    friendly && informal -> "У меня всё хорошо, спасибо! А как ты?"
+                    friendly -> "У меня всё хорошо, спасибо! А как вы?"
+                    else -> "У меня всё в порядке. Чем помочь?"
+                }
+                "smalltalk.identity" ->
+                    "Я Афина, персональная цифровая помощница. Помогаю с повседневными делами: временем, напоминаниями, списками и установленными модулями. " +
+                        if (informal) "Скажи, что нужно." else "Скажите, что нужно."
+                "smalltalk.help" ->
+                    "Могу подсказать время и дату, посчитать, поставить напоминание и помочь с установленными модулями. " +
+                        if (informal) "Скажи, что нужно." else "Скажите, что нужно."
+                else -> "Рада помочь."
+            }
         }
     }
 }
