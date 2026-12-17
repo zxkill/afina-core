@@ -4,6 +4,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import dev.afina.core.integrations.ModuleMessageRecord
 import dev.afina.core.model.*
 import dev.afina.core.personality.PersonalityConfig
 import dev.afina.core.personality.PersonalityProfile
@@ -800,6 +801,21 @@ class CoreStore(context: Context) : SQLiteOpenHelper(context, "core.db", null, 8
         while (c.moveToNext()) {
             val text = try { String(crypto.decrypt(c.getBlob(1)), Charsets.UTF_8) } catch (_: Throwable) { "" }
             out += c.getString(0) to text
+        }
+        c.close()
+        return out.reversed()
+    }
+
+    fun recentMessageRecords(conversationId: String, userId: String, limit: Int = 12): List<ModuleMessageRecord> {
+        val c = readableDatabase.rawQuery(
+            "SELECT m.message_id,m.role,m.content,m.created_at FROM messages m JOIN conversations c ON c.conversation_id=m.conversation_id " +
+                "WHERE m.conversation_id=? AND c.user_id=? ORDER BY m.created_at DESC, m.rowid DESC LIMIT ?",
+            arrayOf(conversationId, userId, limit.toString()),
+        )
+        val out = mutableListOf<ModuleMessageRecord>()
+        while (c.moveToNext()) {
+            val text = try { String(crypto.decrypt(c.getBlob(2)), Charsets.UTF_8) } catch (_: Throwable) { "" }
+            out += ModuleMessageRecord(c.getString(0), c.getString(1), text, c.getLong(3))
         }
         c.close()
         return out.reversed()
