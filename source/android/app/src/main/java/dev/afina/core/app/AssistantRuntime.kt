@@ -347,6 +347,12 @@ class AssistantRuntime(val context: Context) {
             .register(VolumeSkill())
             .register(DiagnosticsSkill())
             .register(SmallTalkSkill())
+
+        // Temporary on-device test bypass, active only while this marker file
+        // exists. Remove together with the owner-recovery bypass after testing.
+        if (java.io.File(context.getExternalFilesDir(null), "temp_no_access_lock").exists()) {
+            runCatching { setAccessLocked(false, "temporary_test_bypass") }
+        }
     }
 
     @Volatile private var apiServer: ApiServer? = null
