@@ -1749,7 +1749,11 @@ class LlmGateway(
 }
 
 /** Keep the instructions, current request and every tool_call_id together.
- * Spend spare space on recent history only after reserving the active turn. */
+ * Spend spare space on recent history only after reserving the active turn.
+ *
+ * Priority: current request -> core system rules -> tool-call/result pairs ->
+ * allowed memory context -> recent history. Secondary memory context is
+ * trimmed before short tool results can be reduced to an unreadable prefix. */
 internal fun trimAgentMessages(messages: List<LlmMessage>, maxChars: Int): List<LlmMessage> {
     val user = messages.indexOfLast { it.role == "user" }
     if (user < 1 || messages.first().role != "system") throw LlmException("agent_context", "missing system or user")
@@ -1758,27 +1762,105 @@ internal fun trimAgentMessages(messages: List<LlmMessage>, maxChars: Int): List<
     val steps = messages.drop(user + 1)
     var budget = maxChars - current.content.length
     if (budget < 1) throw LlmException("agent_context", "request exceeds agent context")
-    val systemLength = system.content.length
-    val instructionLimit = if (steps.isEmpty()) budget else {
-        val minimumForSteps = steps.size
-        if (systemLength <= budget - minimumForSteps) systemLength
-        else maxOf(1, budget * 2 / 3)
+
+    val marker = dev.afina.core.personality.AssistantPrompt.CONTEXT_MARKER
+    val markerAt = system.content.indexOf(marker)
+    val fullCore = if (markerAt >= 0) system.content.substring(0, markerAt) else system.content
+    val contextData = if (markerAt >= 0) system.content.substring(markerAt + marker.length) else null
+    val coreFits: Boolean
+    if (contextData != null) {
+        // Memory context is expendable: keep the full rule block and preserve
+        // meaningful room for the active tool result before trimming context.
+        val minStepReserve = steps.sumOf { minOf(it.content.length, STEP_MIN_CHARS) }
+        coreFits = fullCore.length + minStepReserve <= budget
+    } else {
+        coreFits = fullCore.length <= budget - steps.size
     }
-    val instructions = system.content.take(instructionLimit)
-    budget -= instructions.length
-    val reduced = steps.asReversed().mapIndexed { index, step ->
-        val share = budget / (steps.size - index)
-        val text = step.content.take(share)
-        budget -= text.length
-        step.copy(content = text)
-    }.asReversed()
+    val coreLimit = when {
+        coreFits -> fullCore.length
+        steps.isEmpty() -> budget
+        else -> maxOf(1, budget * 2 / 3)
+    }
+    val core = fullCore.take(coreLimit)
+    val coreTruncated = core.length < fullCore.length
+    budget -= core.length
+
+    // Give tool results and tool-call steps meaningful space before optional memory context.
+    val stepBudget = minOf(steps.sumOf { it.content.length }, budget)
+    val stepLimits = allocateStepLimits(steps, stepBudget)
+    val reduced = steps.mapIndexed { index, step ->
+        val limit = stepLimits[index]
+        step.copy(content = if (limit >= step.content.length) step.content else clipMiddle(step.content, limit))
+    }
+    budget -= reduced.sumOf { it.content.length }
+
+    val systemContent = buildString {
+        append(core)
+        if (!coreTruncated && contextData != null && budget > 0) {
+            val tailMatch = TOOL_COUNTER_REGEX.find(contextData)
+            val tail = tailMatch?.value ?: ""
+            val body = if (tailMatch != null) contextData.removeSuffix(tail) else contextData
+            val overhead = marker.length + tail.length
+            if (budget > overhead) {
+                val bodyBudget = budget - overhead
+                append(marker)
+                append(body.take(bodyBudget))
+                append(tail)
+            }
+        }
+    }
+    val contextSpent = systemContent.length - core.length
+    budget -= contextSpent
+
     val history = mutableListOf<LlmMessage>()
     for (i in user - 1 downTo 1) {
         if (budget <= 0) break
         val message = messages[i]
-        val text = message.content.take(budget)
+        val text = message.content.take(minOf(budget, message.content.length))
         history += message.copy(content = text)
         budget -= text.length
     }
-    return listOf(system.copy(content = instructions)) + history.asReversed() + current + reduced
+    return listOf(system.copy(content = systemContent)) + history.asReversed() + current + reduced
+}
+
+private const val STEP_MIN_CHARS = 32
+private val TOOL_COUNTER_REGEX = Regex("\\nTool calls used: \\d+/\\d+\\.$")
+
+/** Fairly distributes a step-content budget: short results stay intact, long ones split evenly. */
+private fun allocateStepLimits(steps: List<LlmMessage>, budget: Int): IntArray {
+    val limits = IntArray(steps.size)
+    var remaining = budget.coerceAtLeast(0)
+    val active = steps.indices.filter { steps[it].content.isNotEmpty() }.toMutableList()
+    while (remaining > 0 && active.isNotEmpty()) {
+        val share = remaining / active.size
+        if (share == 0) {
+            var i = 0
+            while (remaining > 0 && i < active.size) {
+                limits[active[i]]++
+                remaining--
+                i++
+            }
+            break
+        }
+        for (idx in active) {
+            val need = steps[idx].content.length - limits[idx]
+            val add = minOf(need, share)
+            if (add > 0) {
+                limits[idx] += add
+                remaining -= add
+            }
+        }
+        active.removeAll { limits[it] >= steps[it].content.length }
+    }
+    return limits
+}
+
+/** Keeps both ends of a clipped result so IDs and final status survive. */
+private fun clipMiddle(text: String, limit: Int): String {
+    if (limit >= text.length) return text
+    if (limit <= 0) return ""
+    if (limit == 1) return text.take(1)
+    val head = (limit - 1) / 2
+    val tail = limit - 1 - head
+    return text.take(head) + "…" + text.takeLast(tail)
 }

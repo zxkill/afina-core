@@ -7,6 +7,8 @@ import android.database.sqlite.SQLiteOpenHelper
 import dev.afina.core.model.*
 import dev.afina.core.personality.PersonalityConfig
 import dev.afina.core.personality.PersonalityProfile
+import dev.afina.core.personality.PersonalityProfileStore
+import dev.afina.core.personality.savePersonalityRecord
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -91,7 +93,7 @@ data class PendingConfirmation(
  * templates, LLM credentials) is encrypted with Android Keystore AES-GCM.
  * Tokens and PINs are stored as salted hashes only.
  */
-class CoreStore(context: Context) : SQLiteOpenHelper(context, "core.db", null, 8) {
+class CoreStore(context: Context) : SQLiteOpenHelper(context, "core.db", null, 8), PersonalityProfileStore {
     companion object {
         const val DB_NAME = "core.db"
         const val SCHEMA_VERSION = 8
@@ -401,7 +403,7 @@ class CoreStore(context: Context) : SQLiteOpenHelper(context, "core.db", null, 8
      * tolerantly, and a missing/corrupt row yields the starter profile without
      * touching any user, module or provider settings.
      */
-    fun loadPersonalityProfile(): PersonalityProfile {
+    override fun loadPersonalityProfile(): PersonalityProfile {
         val raw = try {
             val c = readableDatabase.rawQuery("SELECT config_json FROM personality_config WHERE id=1", null)
             try {
@@ -413,31 +415,31 @@ class CoreStore(context: Context) : SQLiteOpenHelper(context, "core.db", null, 8
         return PersonalityConfig.decode(raw)
     }
 
-    fun savePersonalityProfile(profile: PersonalityProfile): PersonalityProfile {
+    override fun savePersonalityProfile(profile: PersonalityProfile): PersonalityProfile? {
         val normalized = PersonalityConfig.normalize(profile)
         val now = System.currentTimeMillis()
-        val db = writableDatabase
         val values = ContentValues().apply {
             put("config_json", PersonalityConfig.encode(normalized))
             put("updated_at", now)
         }
-        val updated = try {
-            db.update("personality_config", values, "id=1", null)
-        } catch (_: Throwable) {
-            -1
-        }
-        if (updated <= 0) {
-            try {
+        return savePersonalityRecord(
+            normalized,
+            update = {
+                val db = writableDatabase
+                db.update("personality_config", values, "id=1", null)
+            },
+            insert = {
+                val db = writableDatabase
                 db.execSQL("CREATE TABLE IF NOT EXISTS personality_config(id INTEGER PRIMARY KEY CHECK(id=1), name TEXT, config_json TEXT, updated_at INTEGER)")
                 db.insertWithOnConflict("personality_config", null, ContentValues(values).apply {
                     put("id", 1); put("name", "Компаньон")
                 }, SQLiteDatabase.CONFLICT_REPLACE)
-            } catch (_: Throwable) {}
-        }
-        return normalized
+            },
+        )
     }
 
-    fun resetPersonalityProfile(): PersonalityProfile = savePersonalityProfile(PersonalityConfig.defaults())
+    override fun resetPersonalityProfile(): PersonalityProfile? =
+        savePersonalityProfile(PersonalityConfig.defaults())
 
     // ---------------------------------------------------------------- users
 

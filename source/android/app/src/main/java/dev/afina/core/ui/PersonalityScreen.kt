@@ -27,9 +27,11 @@ import androidx.compose.ui.unit.dp
 import dev.afina.core.app.AssistantRuntime
 import dev.afina.core.i18n.LocalUiLanguage
 import dev.afina.core.i18n.UiLanguage
+import dev.afina.core.personality.PersonalityAction
 import dev.afina.core.personality.PersonalityAddress
 import dev.afina.core.personality.PersonalityConfig
 import dev.afina.core.personality.PersonalityDisagreement
+import dev.afina.core.personality.PersonalityEditorState
 import dev.afina.core.personality.PersonalityHumor
 import dev.afina.core.personality.PersonalityInitiative
 import dev.afina.core.personality.PersonalityProfile
@@ -45,9 +47,14 @@ private data class PersonalityOption<T>(
 fun PersonalityScreen(runtime: AssistantRuntime, message: (String) -> Unit) {
     val language = LocalUiLanguage.current
     fun t(ru: String, en: String): String = if (language == UiLanguage.EN) en else ru
-    var saved by remember { mutableStateOf(runtime.store.loadPersonalityProfile()) }
-    var draft by remember { mutableStateOf(saved) }
-    val dirty = draft != saved
+    val initial = remember { runtime.store.loadPersonalityProfile() }
+    var editor by remember { mutableStateOf(PersonalityEditorState(initial, initial)) }
+    val saved = editor.saved
+    val draft = editor.draft
+    val dirty = editor.dirty
+    fun updateDraft(profile: PersonalityProfile) {
+        editor = editor.withDraft(profile)
+    }
     val defaults = PersonalityConfig.defaults()
 
     Column(
@@ -82,7 +89,7 @@ fun PersonalityScreen(runtime: AssistantRuntime, message: (String) -> Unit) {
                 ),
             ),
             selected = draft.address,
-            onSelect = { draft = draft.copy(address = it) },
+            onSelect = { updateDraft(draft.copy(address = it)) },
         )
 
         PersonalityChoice(
@@ -100,7 +107,7 @@ fun PersonalityScreen(runtime: AssistantRuntime, message: (String) -> Unit) {
                 ),
             ),
             selected = draft.tone,
-            onSelect = { draft = draft.copy(tone = it) },
+            onSelect = { updateDraft(draft.copy(tone = it)) },
         )
 
         PersonalityChoice(
@@ -118,7 +125,7 @@ fun PersonalityScreen(runtime: AssistantRuntime, message: (String) -> Unit) {
                 ),
             ),
             selected = draft.disagreement,
-            onSelect = { draft = draft.copy(disagreement = it) },
+            onSelect = { updateDraft(draft.copy(disagreement = it)) },
         )
 
         PersonalityChoice(
@@ -136,7 +143,7 @@ fun PersonalityScreen(runtime: AssistantRuntime, message: (String) -> Unit) {
                 ),
             ),
             selected = draft.humor,
-            onSelect = { draft = draft.copy(humor = it) },
+            onSelect = { updateDraft(draft.copy(humor = it)) },
         )
 
         PersonalityChoice(
@@ -159,7 +166,7 @@ fun PersonalityScreen(runtime: AssistantRuntime, message: (String) -> Unit) {
                 ),
             ),
             selected = draft.initiative,
-            onSelect = { draft = draft.copy(initiative = it) },
+            onSelect = { updateDraft(draft.copy(initiative = it)) },
         )
 
         Text(
@@ -173,13 +180,19 @@ fun PersonalityScreen(runtime: AssistantRuntime, message: (String) -> Unit) {
 
         Button(
             onClick = {
-                saved = runtime.store.savePersonalityProfile(draft)
-                draft = saved
+                val next = editor.save(runtime.store)
+                editor = next
                 message(
-                    t(
-                        "Характер сохранён. Изменения применятся со следующей реплики.",
-                        "Character saved. Changes will apply from the next turn.",
-                    ),
+                    when (next.action) {
+                        PersonalityAction.SAVED -> t(
+                            "Характер сохранён. Изменения применятся со следующей реплики.",
+                            "Character saved. Changes will apply from the next turn.",
+                        )
+                        else -> t(
+                            "Не удалось сохранить характер. Проверьте хранилище и попробуйте ещё раз.",
+                            "Could not save the character. Check storage and try again.",
+                        )
+                    },
                 )
             },
             enabled = dirty,
@@ -190,13 +203,19 @@ fun PersonalityScreen(runtime: AssistantRuntime, message: (String) -> Unit) {
 
         OutlinedButton(
             onClick = {
-                saved = runtime.store.resetPersonalityProfile()
-                draft = saved
+                val next = editor.reset(runtime.store)
+                editor = next
                 message(
-                    t(
-                        "Возвращены значения по умолчанию.",
-                        "Default settings restored.",
-                    ),
+                    when (next.action) {
+                        PersonalityAction.RESET -> t(
+                            "Возвращены значения по умолчанию.",
+                            "Default settings restored.",
+                        )
+                        else -> t(
+                            "Не удалось вернуть значения по умолчанию. Попробуйте ещё раз.",
+                            "Could not restore defaults. Try again.",
+                        )
+                    },
                 )
             },
             enabled = saved != defaults || draft != defaults,

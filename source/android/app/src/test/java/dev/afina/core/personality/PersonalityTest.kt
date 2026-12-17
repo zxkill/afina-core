@@ -158,6 +158,52 @@ class PersonalityTest {
         assertTrue(clippedSystem.contains("сдержанный"))
     }
 
+    @Test fun tightContextTrimsMemoryBeforeToolResultAndKeepsRulesAndPairs() {
+        val system = AssistantPrompt.appendContext(
+            AssistantPrompt.instructions(PersonalityConfig.defaults()),
+            "m".repeat(2_400),
+        ) + "\nTool calls used: 1/8."
+        val call = LlmToolCall("call_17", "lookup", """{"id":17}""")
+        val request = "u".repeat(1_234)
+        val messages = listOf(
+            LlmMessage("system", system),
+            LlmMessage("user", request),
+            LlmMessage("assistant", "", toolCalls = listOf(call)),
+            LlmMessage("tool", "id=17 result=ready", toolCallId = "call_17"),
+        )
+        val trimmed = trimAgentMessages(messages, 8_000)
+        val outbound = trimmed.first().content
+        assertEquals(request, trimmed.first { it.role == "user" }.content)
+        assertTrue(outbound.contains("Ключевые правила"))
+        assertTrue(outbound.contains("Характер Афины"))
+        assertTrue(outbound.contains("на «ты»"))
+        assertTrue(outbound.contains("Tool calls used: 1/8."))
+        assertTrue(outbound.contains(AssistantPrompt.CONTEXT_MARKER))
+        assertFalse(outbound.contains("m".repeat(2_400)))
+        assertEquals("id=17 result=ready", trimmed.last().content)
+        assertEquals("call_17", trimmed.last().toolCallId)
+        assertEquals(listOf(call), trimmed.flatMap { it.toolCalls })
+        assertTrue(trimmed.sumOf { it.content.length } <= 8_000)
+    }
+
+    @Test fun clippedLongToolResultKeepsBothEnds() {
+        val call = LlmToolCall("call_17", "lookup", "{}")
+        val result = "id=17 " + "x".repeat(1_000) + " result=ready"
+        val messages = listOf(
+            LlmMessage("system", "rules"),
+            LlmMessage("user", "проверь"),
+            LlmMessage("assistant", "", toolCalls = listOf(call)),
+            LlmMessage("tool", result, toolCallId = "call_17"),
+        )
+        val trimmed = trimAgentMessages(messages, 220)
+        val tool = trimmed.last().content
+        assertTrue(tool.length in 80..208)
+        assertTrue(tool.startsWith("id=17 "))
+        assertTrue(tool.endsWith("ready"))
+        assertEquals("call_17", trimmed.last().toolCallId)
+        assertEquals(call, trimmed.flatMap { it.toolCalls }.single())
+    }
+
     @OptIn(ExperimentalSerializationApi::class)
     @Test fun pendingConfirmationKeepsTheOriginalPromptOnResume() {
         val system = AssistantPrompt.instructions(PersonalityProfile(PersonalityAddress.FORMAL, PersonalityTone.RESERVED))
