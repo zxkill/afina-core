@@ -302,12 +302,53 @@ class AssistantRuntime(val context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val integrations = IntegrationService(store, toolRuntime, oauth)
     private val moduleScheduler = dev.afina.core.integrations.CoreModuleScheduler(store)
+    private val moduleDiaryBridge = object : dev.afina.core.integrations.ModuleDiaryBridge {
+        override fun recordEvent(
+            userId: String, title: String, content: String, sourceRef: String,
+            kind: String, eventAt: Long, dedupKey: String,
+        ): String? {
+            if (isEffectivelyLocked()) return null
+            val target = toolRuntime.modules().firstOrNull { m ->
+                m.builtin is dev.afina.core.integrations.ModuleDiaryBridge &&
+                    toolRuntime.isModuleEnabled(userId, m.manifest.id)
+            } ?: return null
+            return (target.builtin as dev.afina.core.integrations.ModuleDiaryBridge)
+                .recordEvent(userId, title, content, sourceRef, kind, eventAt, dedupKey)
+        }
+
+        override fun retractSource(userId: String, sourceRef: String): Int {
+            val target = toolRuntime.modules().firstOrNull { m ->
+                m.builtin is dev.afina.core.integrations.ModuleDiaryBridge
+            } ?: return 0
+            return (target.builtin as dev.afina.core.integrations.ModuleDiaryBridge).retractSource(userId, sourceRef)
+        }
+    }
+    private val moduleInitiativeBridge = object : dev.afina.core.integrations.ModuleInitiativeBridge {
+        override fun queueInitiative(userId: String, topic: String, reason: String, sourceRef: String, priority: Int): String? {
+            if (isEffectivelyLocked()) return null
+            val target = toolRuntime.modules().firstOrNull { m ->
+                m.builtin is dev.afina.core.integrations.ModuleInitiativeBridge &&
+                    toolRuntime.isModuleEnabled(userId, m.manifest.id)
+            } ?: return null
+            return (target.builtin as dev.afina.core.integrations.ModuleInitiativeBridge)
+                .queueInitiative(userId, topic, reason, sourceRef, priority)
+        }
+
+        override fun closeInitiativesBySource(userId: String, sourceRef: String): Int {
+            val target = toolRuntime.modules().firstOrNull { m ->
+                m.builtin is dev.afina.core.integrations.ModuleInitiativeBridge
+            } ?: return 0
+            return (target.builtin as dev.afina.core.integrations.ModuleInitiativeBridge).closeInitiativesBySource(userId, sourceRef)
+        }
+    }
     private val moduleHost = ModuleHost(
         context, dev.afina.core.integrations.CoreModuleData(store),
         permissions, oauth, events, metrics, llm, scope,
         toolRuntime::isModuleEnabled,
         moduleScheduler,
         { isEffectivelyLocked() },
+        moduleDiaryBridge,
+        moduleInitiativeBridge,
     )
     val moduleInstaller = ModuleInstaller(
         store, toolRuntime, context.filesDir,

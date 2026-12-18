@@ -1,0 +1,41 @@
+package dev.afina.core.integrations
+
+/**
+ * Additive SDK v1 host bridges (Core 0.7.32). Modules never talk to each other
+ * directly: the core routes a module-originated diary note or initiative to the
+ * registered module that implements the matching capability, after checking
+ * that the target module is enabled for the user.
+ */
+interface ModuleDiaryBridge {
+    /** Append an episode to the user's chronicle/diary on behalf of a module. */
+    fun recordEvent(
+        userId: String,
+        title: String,
+        content: String,
+        sourceRef: String,
+        kind: String = "research_finding",
+        eventAt: Long = System.currentTimeMillis(),
+        dedupKey: String = "",
+    ): String? = null
+
+    /** Retract all chronicle episodes produced by a module for [sourceRef]. */
+    fun retractSource(userId: String, sourceRef: String): Int = 0
+}
+
+object UnavailableModuleDiaryBridge : ModuleDiaryBridge
+
+interface ModuleInitiativeBridge {
+    /** Queue a free-form initiative topic with provenance [sourceRef]. */
+    fun queueInitiative(
+        userId: String,
+        topic: String,
+        reason: String,
+        sourceRef: String,
+        priority: Int = 3,
+    ): String? = null
+
+    /** Close queued/awaiting initiatives that came from [sourceRef]. */
+    fun closeInitiativesBySource(userId: String, sourceRef: String): Int = 0
+}
+
+object UnavailableModuleInitiativeBridge : ModuleInitiativeBridge

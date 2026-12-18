@@ -36,6 +36,10 @@ class ModuleHost(
     val scheduler: ModuleScheduler = UnavailableModuleScheduler,
     /** Real device lock state. Fail-closed by default for hosts without a lock. */
     val accessLocked: () -> Boolean = { true },
+    /** Optional host bridge to the module that owns the memory diary (Core 0.7.32). */
+    val diary: ModuleDiaryBridge = UnavailableModuleDiaryBridge,
+    /** Optional host bridge to the module that owns initiatives (Core 0.7.32). */
+    val initiatives: ModuleInitiativeBridge = UnavailableModuleInitiativeBridge,
 ) {
     /**
      * Namespaced storage for one module and one user. Values never enter the
