@@ -341,6 +341,17 @@ class AssistantRuntime(val context: Context) {
             return (target.builtin as dev.afina.core.integrations.ModuleInitiativeBridge).closeInitiativesBySource(userId, sourceRef)
         }
     }
+    private val moduleObservationBridge = object : dev.afina.core.integrations.ModuleObservationBridge {
+        override fun recentObservations(userId: String, purpose: String, limit: Int): List<String> {
+            if (isEffectivelyLocked()) return emptyList()
+            val target = toolRuntime.modules().firstOrNull { m ->
+                m.builtin is dev.afina.core.integrations.ModuleObservationBridge &&
+                    toolRuntime.isModuleEnabled(userId, m.manifest.id)
+            } ?: return emptyList()
+            return (target.builtin as dev.afina.core.integrations.ModuleObservationBridge)
+                .recentObservations(userId, purpose, limit.coerceIn(1, 20))
+        }
+    }
     private val moduleHost = ModuleHost(
         context, dev.afina.core.integrations.CoreModuleData(store),
         permissions, oauth, events, metrics, llm, scope,
@@ -349,6 +360,7 @@ class AssistantRuntime(val context: Context) {
         { isEffectivelyLocked() },
         moduleDiaryBridge,
         moduleInitiativeBridge,
+        moduleObservationBridge,
     )
     val moduleInstaller = ModuleInstaller(
         store, toolRuntime, context.filesDir,

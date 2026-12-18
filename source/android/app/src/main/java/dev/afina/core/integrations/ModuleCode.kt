@@ -40,6 +40,8 @@ class ModuleHost(
     val diary: ModuleDiaryBridge = UnavailableModuleDiaryBridge,
     /** Optional host bridge to the module that owns initiatives (Core 0.7.32). */
     val initiatives: ModuleInitiativeBridge = UnavailableModuleInitiativeBridge,
+    /** Optional memory-observation bridge (Core 0.7.33). */
+    val observations: ModuleObservationBridge = UnavailableModuleObservationBridge,
 ) {
     /**
      * Namespaced storage for one module and one user. Values never enter the

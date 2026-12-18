@@ -39,3 +39,15 @@ interface ModuleInitiativeBridge {
 }
 
 object UnavailableModuleInitiativeBridge : ModuleInitiativeBridge
+
+/**
+ * Additive SDK v1 host bridge (Core 0.7.33): a module can read a bounded list
+ * of memory observations that memory policy already allows for the cloud/LLM
+ * purpose. Secrets and excluded/private records are filtered by the memory
+ * module before anything is returned; the core only routes the call.
+ */
+interface ModuleObservationBridge {
+    fun recentObservations(userId: String, purpose: String, limit: Int): List<String> = emptyList()
+}
+
+object UnavailableModuleObservationBridge : ModuleObservationBridge
