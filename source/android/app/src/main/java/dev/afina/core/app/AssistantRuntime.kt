@@ -307,6 +307,7 @@ class AssistantRuntime(val context: Context) {
         permissions, oauth, events, metrics, llm, scope,
         toolRuntime::isModuleEnabled,
         moduleScheduler,
+        { isEffectivelyLocked() },
     )
     val moduleInstaller = ModuleInstaller(
         store, toolRuntime, context.filesDir,

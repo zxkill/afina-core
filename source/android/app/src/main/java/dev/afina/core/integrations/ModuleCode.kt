@@ -34,6 +34,8 @@ class ModuleHost(
     val scope: CoroutineScope,
     val isEnabled: (userId: String, moduleId: String) -> Boolean,
     val scheduler: ModuleScheduler = UnavailableModuleScheduler,
+    /** Real device lock state. Fail-closed by default for hosts without a lock. */
+    val accessLocked: () -> Boolean = { true },
 ) {
     /**
      * Namespaced storage for one module and one user. Values never enter the
