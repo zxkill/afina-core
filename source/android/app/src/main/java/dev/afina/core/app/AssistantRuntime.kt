@@ -301,10 +301,12 @@ class AssistantRuntime(val context: Context) {
     val oauth = OAuthService(store)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val integrations = IntegrationService(store, toolRuntime, oauth)
+    private val moduleScheduler = dev.afina.core.integrations.CoreModuleScheduler(store)
     private val moduleHost = ModuleHost(
         context, dev.afina.core.integrations.CoreModuleData(store),
         permissions, oauth, events, metrics, llm, scope,
         toolRuntime::isModuleEnabled,
+        moduleScheduler,
     )
     val moduleInstaller = ModuleInstaller(
         store, toolRuntime, context.filesDir,
@@ -361,7 +363,23 @@ class AssistantRuntime(val context: Context) {
     @Volatile var tlsFingerprint: String = ""
 
     val scheduler = TaskScheduler(store, events, metrics,
-        diagnostics = { diagnostics() })
+        diagnostics = { diagnostics() },
+        moduleCallHandler = { call ->
+            val user = store.getUser(call.userId)
+            val module = toolRuntime.module(call.moduleId)
+            when {
+                user == null || user.status != "active" ->
+                    dev.afina.core.integrations.ModuleCallOutcome(false, error = "user_unavailable")
+                module == null -> dev.afina.core.integrations.ModuleCallOutcome(false, error = "module_missing")
+                !toolRuntime.isModuleEnabled(call.userId, call.moduleId) ->
+                    dev.afina.core.integrations.ModuleCallOutcome(false, error = "module_disabled")
+                user.status != "active" -> dev.afina.core.integrations.ModuleCallOutcome(false, error = "user_unavailable")
+                module.builtin !is dev.afina.core.integrations.ScheduledModule ->
+                    dev.afina.core.integrations.ModuleCallOutcome(false, error = "module_not_schedulable")
+                else -> (module.builtin as dev.afina.core.integrations.ScheduledModule)
+                    .onScheduledCall(call.copy(accessLocked = isEffectivelyLocked()))
+            }
+        })
 
     val agentRuntime = AgentRuntime(llm, tools, toolRuntime, events, metrics,
         maxIterations = llm.currentConfig().maxAgentIterations,

@@ -400,6 +400,35 @@ val id = "note_" + host.data.random(12)
   (см. раздел 7), для данных — `host.storage`.
 - Не пытайся читать чужие диалоги/пользователей: API этого не позволяет.
 
+### 6.1a. Запланированные вызовы модуля
+
+Модуль, которому нужен отложенный вызов (напоминание, контроль срока, повтор),
+реализует `ScheduledModule` и использует `host.scheduler` (`ModuleScheduler`):
+
+```kotlin
+class NotesModule(...) : BuiltinModule, ScheduledModule {
+    override suspend fun onScheduledCall(call: ModuleScheduledCall): ModuleCallOutcome =
+        handleReminder(call) // вернуть done=true, либо retryAt для технического повтора
+}
+val taskId = host.scheduler.schedule(
+    userId = userId, moduleId = manifest.id, key = "note:$id",
+    kind = "reminder", data = id, dueAt = dueAt,
+)
+host.scheduler.cancel(userId, manifest.id, "note:$id")
+```
+
+- `key` — ключ идемпотентности: повторный `schedule` с тем же ключом и теми же
+  параметрами возвращает существующий вызов, с новым временем — заменяет старый,
+  поэтому после переноса старое срабатывание не считается.
+- Ядро хранит вызов в `tasks` (шифрованно), исполняет его после перезапуска,
+  восстанавливает зависшие задачи и в момент выполнения проверяет пользователя,
+  включённость модуля и передаёт `accessLocked` для приватной доставки.
+- Модуль обязан сам защищаться от повторной доставки одного `dueAt`/ключа
+  (например, помнить последний доставленный токен) и различать технический сбой
+  доставки (повтор) от состоявшегося обращения к владельцу.
+- Изменение SDK аддитивное (default-реализации, `apiVersion`/`sdkVersion` 1);
+  старые модули продолжают работать без изменений.
+
 ### 6.2. `ModuleStorage`
 
 ```kotlin

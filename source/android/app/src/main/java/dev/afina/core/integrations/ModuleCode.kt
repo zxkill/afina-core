@@ -33,6 +33,7 @@ class ModuleHost(
     val llm: LlmGateway,
     val scope: CoroutineScope,
     val isEnabled: (userId: String, moduleId: String) -> Boolean,
+    val scheduler: ModuleScheduler = UnavailableModuleScheduler,
 ) {
     /**
      * Namespaced storage for one module and one user. Values never enter the

@@ -1,8 +1,12 @@
 package dev.afina.core.scheduler
 
 import dev.afina.core.events.EventBus
+import dev.afina.core.integrations.ModuleCallCodec
+import dev.afina.core.integrations.ModuleCallOutcome
+import dev.afina.core.integrations.ModuleScheduledCall
 import dev.afina.core.observability.MetricsRegistry
 import dev.afina.core.storage.CoreStore
+import dev.afina.core.storage.TaskRecord
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
@@ -21,6 +25,9 @@ class TaskScheduler(
     private val events: EventBus,
     private val metrics: MetricsRegistry,
     private val diagnostics: () -> Map<String, Any?>,
+    private val moduleCallHandler: suspend (ModuleScheduledCall) -> ModuleCallOutcome = {
+        ModuleCallOutcome(false, error = "module_scheduler_unavailable")
+    },
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var job: Job? = null
@@ -88,16 +95,34 @@ class TaskScheduler(
             store.markTaskRunning(task.taskId)
             val t0 = System.nanoTime()
             try {
-                when (task.type) {
-                    "maintenance.cleanup" -> runCleanup()
-                    "diagnostic.metrics" -> runDiagnostics()
-                    else -> throw IllegalStateException("unknown task type: ${task.type}")
+                if (task.type == ModuleCallCodec.taskType()) {
+                    val outcome = runModuleCall(task)
+                    if (outcome.done) {
+                        store.markTaskDone(task.taskId)
+                        metrics.inc("scheduler.completed")
+                        metrics.inc("scheduler.module_calls_done")
+                        metrics.observe("scheduler.task_ms", (System.nanoTime() - t0) / 1e6)
+                        events.publish("ModuleCallDone", mapOf("taskId" to task.taskId), persistent = true)
+                    } else {
+                        metrics.inc("scheduler.failed")
+                        metrics.inc("scheduler.module_calls_failed")
+                        val error = outcome.error ?: "module_call_not_done"
+                        val retryAt = outcome.retryAt
+                        store.markTaskFailed(task.taskId, error, retryAt != null, retryAt ?: now)
+                        events.publish("ModuleCallFailed", mapOf("taskId" to task.taskId, "error" to error), persistent = true)
+                    }
+                } else {
+                    when (task.type) {
+                        "maintenance.cleanup" -> runCleanup()
+                        "diagnostic.metrics" -> runDiagnostics()
+                        else -> throw IllegalStateException("unknown task type: ${task.type}")
+                    }
+                    store.markTaskDone(task.taskId)
+                    metrics.inc("scheduler.completed")
+                    metrics.observe("scheduler.task_ms", (System.nanoTime() - t0) / 1e6)
+                    events.publish("TaskCompleted", mapOf("taskId" to task.taskId, "type" to task.type), persistent = true)
+                    scheduleNext(task.type)
                 }
-                store.markTaskDone(task.taskId)
-                metrics.inc("scheduler.completed")
-                metrics.observe("scheduler.task_ms", (System.nanoTime() - t0) / 1e6)
-                events.publish("TaskCompleted", mapOf("taskId" to task.taskId, "type" to task.type), persistent = true)
-                scheduleNext(task.type)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
@@ -108,6 +133,15 @@ class TaskScheduler(
                 events.publish("SkillFailed", mapOf("taskId" to task.taskId, "error" to (e.message ?: "error")), persistent = true)
             }
         }
+    }
+
+    private suspend fun runModuleCall(task: TaskRecord): ModuleCallOutcome {
+        val call = ModuleCallCodec.decode(task.payload, task.taskId, task.attempts)
+            ?: return ModuleCallOutcome(false, error = "module_call_bad_payload")
+        if (task.ownerUserId != null && call.userId != task.ownerUserId) {
+            return ModuleCallOutcome(false, error = "module_call_owner_mismatch")
+        }
+        return moduleCallHandler(call)
     }
 
     private fun runCleanup() {
