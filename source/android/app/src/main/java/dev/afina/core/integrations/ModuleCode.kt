@@ -43,6 +43,16 @@ class ModuleHost(
     /** Optional memory-observation bridge (Core 0.7.33). */
     val observations: ModuleObservationBridge = UnavailableModuleObservationBridge,
 ) {
+    // Kept outside the constructor to preserve the v1 binary signature.
+    var feeds: ModuleFeeds = ModuleFeeds { _,_,_,_ -> null }
+        internal set
+    internal var feedRouter: RuntimeFeeds? = null
+    internal fun scoped(manifest: ModuleManifest): ModuleHost {
+        val router = feedRouter ?: return this
+        return ModuleHost(context,data,permissionManager,oauth,events,metrics,llm,scope,isEnabled,
+            scheduler,accessLocked,diary,initiatives,observations).also { it.feeds = router.forModule(manifest) }
+    }
+
     /**
      * Namespaced storage for one module and one user. Values never enter the
      * core settings or another module's directory. Modules should keep their
@@ -171,7 +181,7 @@ internal class ModuleCodeLoader(private val host: ModuleHost) {
         val loader = InMemoryDexClassLoader(buffer.asReadOnlyBuffer(), ModuleFactory::class.java.classLoader)
         val entry = loader.loadClass(requireNotNull(manifest.entryPoint)).asSubclass(ModuleFactory::class.java)
         require(entry.classLoader === loader) { "Точка входа отсутствует в пакете модуля." }
-        val module = entry.getConstructor().newInstance().create(host, manifest)
+        val module = entry.getConstructor().newInstance().create(host.scoped(manifest), manifest)
         require(module.manifest == manifest) { "Код модуля вернул другой манифест." }
         return module
     }

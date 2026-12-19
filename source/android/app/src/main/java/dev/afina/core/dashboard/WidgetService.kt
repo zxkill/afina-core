@@ -1,6 +1,8 @@
 package dev.afina.core.dashboard
 
 import dev.afina.core.app.AssistantRuntime
+import dev.afina.core.integrations.PanelModule
+import dev.afina.core.integrations.PanelPayload
 import dev.afina.core.integrations.ToolCallResult
 import dev.afina.core.integrations.WidgetAccent
 import dev.afina.core.integrations.WidgetAction
@@ -28,6 +30,13 @@ import java.util.UUID
 data class RenderedWidget(
     val payload: WidgetPayload,
     val refreshSec: Int,
+)
+
+data class PanelEntry(
+    val moduleId: String,
+    val panelId: String,
+    val title: String,
+    val subtitle: String = "",
 )
 
 /**
@@ -78,6 +87,92 @@ class WidgetService(private val runtime: AssistantRuntime) {
             )
         }
         return out.distinctBy { it.key }
+    }
+
+    /** Module-owned management panels for the current user, in registration order. */
+    fun panels(userId: String): List<PanelEntry> {
+        val out = mutableListOf<PanelEntry>()
+        for (module in runtime.toolRuntime.modules()) {
+            val manifest = module.manifest
+            if (!runtime.toolRuntime.isInstalledFor(userId, manifest.id) ||
+                !runtime.toolRuntime.isModuleEnabled(userId, manifest.id)) continue
+            val provider = module.builtin as? PanelModule ?: continue
+            for (panel in provider.panels().distinctBy { it.id }) {
+                if (!PANEL_ID.matches(panel.id)) continue
+                out += PanelEntry(
+                    moduleId = manifest.id,
+                    panelId = panel.id,
+                    title = panel.title.ifBlank { manifest.name },
+                    subtitle = panel.subtitle,
+                )
+            }
+        }
+        return out
+    }
+
+    suspend fun renderPanel(userId: String, entry: PanelEntry): PanelPayload = withContext(Dispatchers.IO) {
+        val module = runtime.toolRuntime.module(entry.moduleId)
+            ?: return@withContext PanelPayload.Error("Модуль не найден")
+        if (!runtime.toolRuntime.isInstalledFor(userId, entry.moduleId) ||
+            !runtime.toolRuntime.isModuleEnabled(userId, entry.moduleId)) {
+            return@withContext PanelPayload.Error("Модуль отключён")
+        }
+        val provider = module.builtin as? PanelModule
+            ?: return@withContext PanelPayload.Error("Панель недоступна")
+        if (provider.panels().none { it.id == entry.panelId }) {
+            return@withContext PanelPayload.Error("Раздел не найден")
+        }
+        try {
+            withTimeout(15_000) {
+                provider.renderPanel(
+                    WidgetContext(
+                        moduleId = module.manifest.id,
+                        widgetId = entry.panelId,
+                        instanceId = entry.panelId,
+                        userId = userId,
+                        size = WidgetSize.MEDIUM,
+                        settings = JsonObject(emptyMap()),
+                        moduleSettings = runtime.store.getUserIntegration(userId, module.manifest.id)
+                            ?.settingsJson?.let { parseObject(it) } ?: JsonObject(emptyMap()),
+                        secrets = runtime.store.loadIntegrationSecrets(userId, module.manifest.id)
+                            ?.let { parseObject(it) } ?: JsonObject(emptyMap()),
+                        locale = dev.afina.core.i18n.AppLanguage.value.code,
+                        storage = runtime.moduleStorage(module.manifest.id, userId),
+                    ),
+                )
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            PanelPayload.Error(e.message ?: "Ошибка панели")
+        }
+    }
+
+    /** Executes a panel action through ToolRuntime; confirmation, lock and scopes are unchanged. */
+    suspend fun runPanelAction(
+        userId: String,
+        moduleId: String,
+        action: WidgetAction,
+        confirmed: Boolean = false,
+        requestId: String = "panel_action_" + UUID.randomUUID(),
+    ): ToolCallResult {
+        val module = runtime.toolRuntime.module(moduleId)
+            ?: return ToolCallResult.failure("action_unavailable", "Модуль не найден.")
+        val tool = action.tool?.trim().orEmpty()
+        if (tool.isBlank() || module.manifest.tools.none { it.name == tool }) {
+            return ToolCallResult.failure("action_unavailable", "Действие не привязано к инструменту этого модуля.")
+        }
+        return runtime.toolRuntime.execute(
+            principal = principal(userId),
+            toolId = "$moduleId:$tool",
+            args = action.args,
+            requestId = requestId,
+            request = null,
+            sessionId = null,
+            intent = null,
+            confirmed = confirmed,
+            cloudTarget = false,
+        )
     }
 
     private fun catalogEntry(moduleId: String, moduleName: String, widget: WidgetManifest): WidgetCatalogEntry {
@@ -259,6 +354,7 @@ class WidgetService(private val runtime: AssistantRuntime) {
         row: DashboardWidgetRow,
         action: WidgetAction,
         confirmed: Boolean = false,
+        requestId: String = "widget_action_" + UUID.randomUUID(),
     ): ToolCallResult {
         val moduleId = row.moduleId
             ?: return ToolCallResult.failure("action_unavailable", "У виджета нет модуля.")
@@ -270,7 +366,7 @@ class WidgetService(private val runtime: AssistantRuntime) {
             principal = principal(userId),
             toolId = "$moduleId:$tool",
             args = action.args,
-            requestId = "widget_action_" + UUID.randomUUID(),
+            requestId = requestId,
             request = null,
             sessionId = null,
             intent = null,
@@ -302,6 +398,7 @@ class WidgetService(private val runtime: AssistantRuntime) {
             .format(java.util.Date(at))
 
     companion object {
+        private val PANEL_ID = Regex("^[a-zA-Z0-9_.-]{1,80}$")
 
         private val CORE_WIDGETS = listOf(
             WidgetCatalogEntry(

@@ -78,6 +78,7 @@ fun SettingsScreen(runtime: AssistantRuntime, api: LocalApi, onPage: (String) ->
         SettingCard("Обновления", "Версия приложения и выпуск на GitHub") { onPage("updates") }
         SettingCard("Веб-поиск", "Локальный SearXNG и другие провайдеры") { onPage("web") }
         SettingCard("Устройства", "Телефоны и компьютеры") { onPage("devices") }
+        SettingCard("Окружение и автоматизация", "Источники, правила, опыты и журнал модулей") { onPage("panels") }
         SettingCard("Безопасность", "Память, подтверждения, доступ") { onPage("security") }
         SettingCard("Сервер", "Адрес, сопряжение, запуск") { onPage("server") }
         SettingCard("Экран и дашборд", "Постоянный экран и панель на столе") { onPage("display") }
@@ -136,6 +137,7 @@ fun SettingsDetailScreen(
                 "diagnostics" -> DiagnosticsScreen(api)
                 "traces" -> TracesScreen(api)
                 "integrations" -> IntegrationsPanelScreen(api, message)
+                "panels" -> ModulePanelsScreen(runtime)
                 "catalog" -> ModuleCatalogScreen(api) { onNavigate("integrations") }
                 "phone_permissions" -> PhonePermissionsScreen()
                 "chat" -> ChatScreen(runtime, api, onRequestMic, message)
@@ -163,6 +165,7 @@ private fun pageTitle(page: String) = when (page) {
     "diagnostics" -> "Диагностика"
     "traces" -> "Трассировки"
     "integrations" -> "Интеграции"
+    "panels" -> "Окружение и автоматизация"
     "catalog" -> "Каталог модулей"
     "phone_permissions" -> "Функции телефона"
     "memory" -> "Память"

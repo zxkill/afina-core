@@ -1190,6 +1190,7 @@ fun CapabilitiesScreen(
         PanelLink("Языковые модели", "Провайдер, модель, лимиты и расход") { onOpenPage("llm") }
         PanelLink("Каталог модулей", "Скачать дополнительные расширения") { onOpenPage("catalog") }
         PanelLink("Интеграции", "Настройки и удаление установленных расширений") { onOpenPage("integrations") }
+        PanelLink("Окружение и автоматизация", "Источники, правила, опыты и журнал модулей") { onOpenPage("panels") }
         PanelLink("Функции телефона", "Будильники, таймеры, календарь, контакты и разрешения Android") {
             onOpenPage("phone_permissions")
         }

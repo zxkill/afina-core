@@ -115,18 +115,18 @@ fun DashboardWidgets(
         }
     }
 
-    suspend fun executeAction(row: DashboardWidgetRow, action: WidgetAction, confirmed: Boolean) {
+    suspend fun executeAction(row: DashboardWidgetRow, action: WidgetAction, confirmed: Boolean, requestId: String = "widget_action_" + java.util.UUID.randomUUID().toString()) {
         val result = withContext(Dispatchers.IO) {
-            runtime.widgets.runAction(userId, row, action, confirmed)
+            runtime.widgets.runAction(userId, row, action, confirmed, requestId)
         }
         if (result.needsConfirmation && !confirmed) {
             actionPrompt = ActionPrompt(
                 title = action.label,
                 message = result.confirmationPrompt ?: result.text,
-                onConfirm = { scope.launch { executeAction(row, action, true) } },
+                onConfirm = { scope.launch { executeAction(row, action, true, requestId) } },
             )
         } else {
-            actionPrompt = ActionPrompt(action.label, result.text)
+            actionPrompt = ActionPrompt(action.label, result.displayText ?: result.text)
             refresh()
         }
     }

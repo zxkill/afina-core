@@ -361,7 +361,7 @@ class AssistantRuntime(val context: Context) {
         moduleDiaryBridge,
         moduleInitiativeBridge,
         moduleObservationBridge,
-    )
+    ).also { it.feedRouter = dev.afina.core.integrations.RuntimeFeeds(toolRuntime, ::isEffectivelyLocked) }
     val moduleInstaller = ModuleInstaller(
         store, toolRuntime, context.filesDir,
         officialKey = context.assets.open("public-key.txt").bufferedReader().use { it.readText().trim() },
