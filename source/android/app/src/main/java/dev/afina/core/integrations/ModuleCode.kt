@@ -42,17 +42,21 @@ class ModuleHost(
     val initiatives: ModuleInitiativeBridge = UnavailableModuleInitiativeBridge,
     /** Optional memory-observation bridge (Core 0.7.33). */
     val observations: ModuleObservationBridge = UnavailableModuleObservationBridge,
-    /** Optional project handoff bridge (Core 0.8.1). */
-    val projectBridge: ModuleProjectBridge = UnavailableModuleProjectBridge,
 ) {
     // Kept outside the constructor to preserve the v1 binary signature.
     var feeds: ModuleFeeds = ModuleFeeds { _,_,_,_ -> null }
+        internal set
+    /** Optional project handoff bridge (Core 0.8.1, additive getter). */
+    var projectBridge: ModuleProjectBridge = UnavailableModuleProjectBridge
         internal set
     internal var feedRouter: RuntimeFeeds? = null
     internal fun scoped(manifest: ModuleManifest): ModuleHost {
         val router = feedRouter ?: return this
         return ModuleHost(context,data,permissionManager,oauth,events,metrics,llm,scope,isEnabled,
-            scheduler,accessLocked,diary,initiatives,observations,projectBridge).also { it.feeds = router.forModule(manifest) }
+            scheduler,accessLocked,diary,initiatives,observations).also {
+            it.feeds = router.forModule(manifest)
+            it.projectBridge = projectBridge
+        }
     }
 
     /**

@@ -357,13 +357,15 @@ class AssistantRuntime(val context: Context) {
             userId: String, handoffId: String, title: String, goal: String,
             constraints: List<String>, deadlineAt: Long?, budgetLimit: Int?, facts: Map<String, String>,
         ): String? {
-            if (isEffectivelyLocked()) return null
+            if (userId.isBlank() || handoffId.isBlank() || isEffectivelyLocked()) return null
             val target = toolRuntime.modules().firstOrNull { m ->
                 m.builtin is dev.afina.core.integrations.ModuleProjectBridge &&
                     toolRuntime.isModuleEnabled(userId, m.manifest.id)
             } ?: return null
-            return (target.builtin as dev.afina.core.integrations.ModuleProjectBridge)
-                .handoffProject(userId, handoffId, title, goal, constraints, deadlineAt, budgetLimit, facts)
+            return runCatching {
+                (target.builtin as dev.afina.core.integrations.ModuleProjectBridge)
+                    .handoffProject(userId, handoffId, title, goal, constraints, deadlineAt, budgetLimit, facts)
+            }.getOrNull()
         }
     }
     private val moduleHost = ModuleHost(
@@ -375,8 +377,10 @@ class AssistantRuntime(val context: Context) {
         moduleDiaryBridge,
         moduleInitiativeBridge,
         moduleObservationBridge,
-        moduleProjectBridge,
-    ).also { it.feedRouter = dev.afina.core.integrations.RuntimeFeeds(toolRuntime, ::isEffectivelyLocked) }
+    ).also {
+        it.projectBridge = moduleProjectBridge
+        it.feedRouter = dev.afina.core.integrations.RuntimeFeeds(toolRuntime, ::isEffectivelyLocked)
+    }
     val moduleInstaller = ModuleInstaller(
         store, toolRuntime, context.filesDir,
         officialKey = context.assets.open("public-key.txt").bufferedReader().use { it.readText().trim() },
