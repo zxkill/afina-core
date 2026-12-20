@@ -100,4 +100,58 @@ interface ModuleVisualBridge {
     fun visualFrame(userId: String, deviceId: String, speech: VisualSpeechState): VisualFrame? = null
 }
 
+/**
+ * Core-verified viewer/device context for a visual frame request.
+ * [trustedPrivate] is true only for the unlocked local screen of the signed-in
+ * owner; a shared/unknown screen or untrusted device is never private.
+ */
+data class VisualFrameRequest(
+    val userId: String,
+    val deviceId: String,
+    val localDeviceId: String,
+    val trustedPrivate: Boolean = false,
+    val speech: VisualSpeechState = VisualSpeechState(),
+)
+
+/**
+ * Additive SDK v1 capability (Core 0.9.0): context-aware visual provider.
+ * Core prefers this interface over [ModuleVisualBridge] and passes the verified
+ * viewer/local-device context; legacy [ModuleVisualBridge] is called only for
+ * verified private local screens.
+ */
+interface ModuleVisualBridgeContext {
+    fun visualFrame(request: VisualFrameRequest): VisualFrame? = null
+}
+
 object UnavailableModuleVisualBridge : ModuleVisualBridge
+
+internal data class VisualFrameAccess(
+    val userId: String,
+    val deviceId: String,
+    val localDeviceId: String,
+    val trustedPrivate: Boolean,
+)
+
+/** Resolve the only context in which a visual frame may be requested. */
+internal fun resolveVisualFrameAccess(
+    requestedUserId: String,
+    requestedDeviceId: String,
+    currentUserId: String?,
+    localDeviceId: String?,
+    locked: Boolean,
+    localMode: String,
+    moduleEnabled: Boolean,
+): VisualFrameAccess? {
+    if (locked || !moduleEnabled) return null
+    val actualUser = currentUserId?.takeIf { it.isNotBlank() } ?: return null
+    val localDevice = localDeviceId?.takeIf { it.isNotBlank() } ?: return null
+    if (requestedUserId.isBlank() || requestedUserId != actualUser) return null
+    if (requestedDeviceId.isBlank()) return null
+    if (localMode == "hidden") return null
+    return VisualFrameAccess(
+        userId = actualUser,
+        deviceId = requestedDeviceId,
+        localDeviceId = localDevice,
+        trustedPrivate = requestedDeviceId == localDevice,
+    )
+}

@@ -372,17 +372,47 @@ class AssistantRuntime(val context: Context) {
     private val moduleVisualBridge = object : dev.afina.core.integrations.ModuleVisualBridge {
         override fun visualFrame(
             userId: String, deviceId: String, speech: dev.afina.core.integrations.VisualSpeechState,
-        ): dev.afina.core.integrations.VisualFrame? {
-            if (userId.isBlank() || deviceId.isBlank() || isEffectivelyLocked()) return null
-            val target = toolRuntime.modules().firstOrNull { m ->
-                m.builtin is dev.afina.core.integrations.ModuleVisualBridge &&
-                    toolRuntime.isModuleEnabled(userId, m.manifest.id)
-            } ?: return null
-            return runCatching {
-                (target.builtin as dev.afina.core.integrations.ModuleVisualBridge)
-                    .visualFrame(userId, deviceId, speech)
-            }.getOrNull()
-        }
+        ): dev.afina.core.integrations.VisualFrame? = resolvePresenceFrame(userId, deviceId, speech)
+    }
+
+    private fun resolvePresenceFrame(
+        userId: String, deviceId: String, speech: dev.afina.core.integrations.VisualSpeechState,
+    ): dev.afina.core.integrations.VisualFrame? {
+        val localDevice = localDeviceId()
+        val localMode = localDevice?.let { localPresenceMode(it) } ?: "hidden"
+        // The bridge never trusts arbitrary userId/deviceId args: only the signed-in
+        // owner on this local device is private; other local-screen ids get shared/guest.
+        val access = dev.afina.core.integrations.resolveVisualFrameAccess(
+            requestedUserId = userId,
+            requestedDeviceId = deviceId,
+            currentUserId = currentUser()?.userId,
+            localDeviceId = localDevice,
+            locked = isEffectivelyLocked(),
+            localMode = localMode,
+            moduleEnabled = true,
+        ) ?: return null
+        val target = toolRuntime.modules().firstOrNull { m ->
+            (m.builtin is dev.afina.core.integrations.ModuleVisualBridgeContext ||
+                m.builtin is dev.afina.core.integrations.ModuleVisualBridge) &&
+                toolRuntime.isModuleEnabled(access.userId, m.manifest.id)
+        } ?: return null
+        val frame = runCatching {
+            when (val provider = target.builtin) {
+                is dev.afina.core.integrations.ModuleVisualBridgeContext -> provider.visualFrame(
+                    dev.afina.core.integrations.VisualFrameRequest(
+                        userId = access.userId,
+                        deviceId = access.deviceId,
+                        localDeviceId = access.localDeviceId,
+                        trustedPrivate = access.trustedPrivate,
+                        speech = speech,
+                    ),
+                )
+                is dev.afina.core.integrations.ModuleVisualBridge ->
+                    if (access.trustedPrivate) provider.visualFrame(access.userId, access.localDeviceId, speech) else null
+                else -> null
+            }
+        }.getOrNull() ?: return null
+        return if (access.trustedPrivate && localMode == "static") frame.copy(staticMode = true) else frame
     }
     private val moduleHost = ModuleHost(
         context, dev.afina.core.integrations.CoreModuleData(store),
