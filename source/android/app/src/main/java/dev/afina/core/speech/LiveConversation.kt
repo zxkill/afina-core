@@ -104,6 +104,23 @@ object LipSync {
         return mouthOpenFromPcm(samples)
     }
 
+    fun mouthOpenFromShorts(
+        samples: ShortArray, offset: Int = 0, count: Int = samples.size - offset,
+        floor: Float = 0.008f, ceiling: Float = 0.18f,
+    ): Float {
+        val start = offset.coerceIn(0, samples.size)
+        val n = count.coerceIn(0, samples.size - start)
+        if (n <= 0) return 0f
+        var sum = 0.0
+        for (i in 0 until n) {
+            val v = samples[start + i] / 32768.0
+            sum += v * v
+        }
+        val rms = sqrt(sum / n).toFloat()
+        if (rms <= floor) return 0f
+        return ((rms - floor) / (ceiling - floor)).coerceIn(0f, 1f)
+    }
+
     /** Envelope for a window starting at [positionMs] in a 16 kHz mono PCM16 buffer. */
     fun mouthOpenAt(wavPcm16: ByteArray, positionMs: Long, sampleRate: Int = 16_000, windowMs: Int = 40): Float {
         if (wavPcm16.isEmpty() || positionMs < 0) return 0f
@@ -160,6 +177,17 @@ class LiveConversationController(
     private var ttsStartAt = 0L
     private var ttsDurationMs = 0L
     private var lastUserSpeechAt = 0L
+    private val ignoredUtterances = LinkedHashSet<String>()
+    private var lastFrameMouthOpen = 0f
+    private var ttsFramesSeen = false
+
+    private fun ignoreUtterance(utteranceId: String) {
+        if (utteranceId.isBlank()) return
+        ignoredUtterances.add(utteranceId)
+        while (ignoredUtterances.size > 64) ignoredUtterances.remove(ignoredUtterances.first())
+    }
+
+    private fun isIgnored(utteranceId: String): Boolean = utteranceId.isNotBlank() && utteranceId in ignoredUtterances
 
     fun style(): LiveVoiceStyle = _state.value.voiceStyle
 
@@ -183,9 +211,11 @@ class LiveConversationController(
             is LiveVoiceEvent.SpeechStart -> {
                 val effects = mutableListOf<LiveVoiceEffect>()
                 if (event.echo || (s.speaking && event.at <= s.echoTailUntil)) {
+                    ignoreUtterance(event.utteranceId)
                     _state.value = s.copy(echoIgnoredCount = s.echoIgnoredCount + 1)
                     return listOf(LiveVoiceEffect.IgnoreEcho(event.at))
                 }
+                if (isIgnored(event.utteranceId)) return emptyList()
                 val bargeIn = s.speaking
                 if (bargeIn) {
                     effects += stopTts(event.at, "barge_in", interrupted = true)
@@ -194,10 +224,11 @@ class LiveConversationController(
                 }
                 val activeNow = bargeIn || (_state.value.active && event.at <= _state.value.activeUntil)
                 if (!activeNow && !event.wakeMatched) {
+                    ignoreUtterance(event.utteranceId)
                     return effects + LiveVoiceEffect.IgnoreNoWake(event.at)
                 }
                 if (event.wakeMatched) {
-                    buffer.clear(); partialText = ""; currentUtterance = ""; pausedTotal = 0; turnWoke = true
+                    buffer.clear(); partialText = ""; currentUtterance = ""; pausedTotal = 0; pausedAt = 0; turnWoke = true
                 } else if (currentUtterance.isBlank() && buffer.isEmpty()) {
                     turnWoke = false
                 }
@@ -212,6 +243,7 @@ class LiveConversationController(
             }
             is LiveVoiceEvent.AudioFrame -> {
                 if (event.echo || (s.speaking && event.at <= s.echoTailUntil)) {
+                    ignoreUtterance(event.utteranceId)
                     _state.value = s.copy(echoIgnoredCount = s.echoIgnoredCount + 1)
                     return listOf(LiveVoiceEffect.IgnoreEcho(event.at))
                 }
@@ -220,28 +252,36 @@ class LiveConversationController(
                     _state.value = _state.value.copy(echoTailUntil = event.at + echoTailMs)
                     return listOf(stopped, LiveVoiceEffect.CancelRemaining(event.at))
                 }
+                if (s.active && currentUtterance.isNotBlank() && event.utteranceId == currentUtterance && !isIgnored(event.utteranceId)) {
+                    lastUserSpeechAt = event.at
+                    val cur = _state.value
+                    _state.value = cur.copy(activeUntil = maxOf(cur.activeUntil, event.at + activeWindowMs))
+                }
                 emptyList()
             }
             is LiveVoiceEvent.Partial -> {
-                if (event.utteranceId != currentUtterance) return emptyList()
+                if (event.utteranceId != currentUtterance || currentUtterance.isBlank() || isIgnored(event.utteranceId)) return emptyList()
                 partialText = event.text
-                _state.value = _state.value.copy(lastPartial = event.text)
+                lastUserSpeechAt = event.at
+                val cur = _state.value
+                _state.value = cur.copy(lastPartial = event.text, activeUntil = maxOf(cur.activeUntil, event.at + activeWindowMs))
                 emptyList()
             }
             is LiveVoiceEvent.Pause -> {
-                if (event.utteranceId != currentUtterance) return emptyList()
+                if (event.utteranceId != currentUtterance || currentUtterance.isBlank() || isIgnored(event.utteranceId)) return emptyList()
                 pausedAt = event.at
+                lastUserSpeechAt = event.at
                 val cur = _state.value
-                _state.value = cur.copy(paused = true)
+                _state.value = cur.copy(paused = true, activeUntil = maxOf(cur.activeUntil, event.at + activeWindowMs))
                 return listOf(LiveVoiceEffect.AwaitContinuation(event.at, buffer.length + partialText.length))
             }
             is LiveVoiceEvent.Final -> {
-                if (event.utteranceId != currentUtterance) {
-                    val activeNow = s.active && event.at <= s.activeUntil
-                    if (!activeNow) return listOf(LiveVoiceEffect.IgnoreNoWake(event.at))
+                // Side speech, echo and repeated/stale finals can never submit or duplicate a request.
+                if (isIgnored(event.utteranceId)) return emptyList()
+                if (event.utteranceId.isBlank() || currentUtterance.isBlank() || event.utteranceId != currentUtterance) {
+                    return if (!s.active) listOf(LiveVoiceEffect.IgnoreNoWake(event.at)) else emptyList()
                 }
                 val cur = _state.value
-                if (!cur.active && !event.utteranceId.isNotBlank()) return listOf(LiveVoiceEffect.IgnoreNoWake(event.at))
                 if (!cur.active) return listOf(LiveVoiceEffect.IgnoreNoWake(event.at))
                 val text = event.text.trim()
                 if (text.isNotEmpty()) {
@@ -254,7 +294,9 @@ class LiveConversationController(
                 }
                 val full = buffer.toString().trim()
                 val continued = !turnWoke
+                val finishedUtterance = event.utteranceId
                 buffer.clear(); partialText = ""; currentUtterance = ""
+                ignoreUtterance(finishedUtterance)
                 _state.value = cur.copy(
                     lastPartial = "", buffer = "", paused = false, activeUntil = event.at + activeWindowMs,
                     continuedWithoutWake = false,
@@ -262,10 +304,15 @@ class LiveConversationController(
                 if (full.isBlank()) emptyList()
                 else listOf(LiveVoiceEffect.SubmitRequest(full, event.at, continued, pausedTotal))
             }
-            is LiveVoiceEvent.SideSpeech -> emptyList()
+            is LiveVoiceEvent.SideSpeech -> {
+                ignoreUtterance(event.utteranceId)
+                emptyList()
+            }
             is LiveVoiceEvent.TtsStart -> {
                 ttsStartAt = event.at
                 ttsDurationMs = event.durationMs.coerceAtLeast(1L)
+                ttsFramesSeen = false
+                lastFrameMouthOpen = 0f
                 lastUserSpeechAt = event.at
                 _state.value = s.copy(
                     speaking = true, sentenceId = event.sentenceId, listening = true,
@@ -282,11 +329,15 @@ class LiveConversationController(
                     event.rms * (0.65f + 0.35f * kotlin.math.sin(phase * Math.PI * 2).toFloat())
                 })
                 val mouth = lipEnvelope(event.playedMs, event.totalMs, fromFrame)
+                lastFrameMouthOpen = mouth
+                ttsFramesSeen = true
                 _visual.value = VisualSpeechState(speaking = true, mouthOpen = mouth)
                 listOf(LiveVoiceEffect.LipFrame(mouth, event.at))
             }
             is LiveVoiceEvent.TtsEnd -> {
                 if (!s.speaking || (event.sentenceId.isNotBlank() && s.sentenceId != event.sentenceId)) return emptyList()
+                ttsFramesSeen = false
+                lastFrameMouthOpen = 0f
                 _state.value = s.copy(speaking = false, sentenceId = "", echoTailUntil = event.at + echoTailMs)
                 _visual.value = VisualSpeechState(speaking = false, mouthOpen = 0f)
                 listOf(LiveVoiceEffect.TtsFinished(event.at))
@@ -301,18 +352,25 @@ class LiveConversationController(
             is LiveVoiceEvent.Tick -> {
                 if (s.speaking && event.at > s.echoTailUntil) {
                     val elapsed = (event.at - ttsStartAt).coerceAtLeast(0L)
-                    val mouth = if (ttsDurationMs > 0) {
-                        lipEnvelope(elapsed, ttsDurationMs, 0.65f)
-                    } else 0f
-                    if (elapsed >= ttsDurationMs) {
+                    if (ttsDurationMs > 0 && elapsed >= ttsDurationMs) {
+                        ttsFramesSeen = false
+                        lastFrameMouthOpen = 0f
                         _state.value = s.copy(speaking = false, sentenceId = "", echoTailUntil = event.at + echoTailMs)
                         _visual.value = VisualSpeechState(speaking = false, mouthOpen = 0f)
                         listOf(LiveVoiceEffect.TtsFinished(event.at))
+                    } else if (ttsFramesSeen) {
+                        emptyList()
                     } else {
+                        val mouth = if (ttsDurationMs > 0) lipEnvelope(elapsed, ttsDurationMs, 0.65f) else 0f
                         _visual.value = VisualSpeechState(speaking = true, mouthOpen = mouth)
                         listOf(LiveVoiceEffect.LipFrame(mouth, event.at))
                     }
                 } else if (s.active && event.at > s.activeUntil) {
+                    // An open utterance is still being spoken; the continuation window must not cut it off.
+                    if (currentUtterance.isNotBlank() && !isIgnored(currentUtterance)) {
+                        _state.value = s.copy(activeUntil = event.at + activeWindowMs)
+                        return emptyList()
+                    }
                     _state.value = s.copy(active = false, continuedWithoutWake = false)
                     listOf(LiveVoiceEffect.Ended(event.at))
                 } else emptyList()
@@ -330,6 +388,8 @@ class LiveConversationController(
     private fun stopTts(at: Long, reason: String, interrupted: Boolean): LiveVoiceEffect.StopAudio {
         val cur = _state.value
         val latency = if (ttsStartAt > 0) (at - ttsStartAt).coerceAtLeast(0L) else 0L
+        ttsFramesSeen = false
+        lastFrameMouthOpen = 0f
         _state.value = cur.copy(
             speaking = false, sentenceId = "", echoTailUntil = at + echoTailMs,
             interruptedCount = cur.interruptedCount + if (interrupted) 1 else 0,
@@ -338,16 +398,16 @@ class LiveConversationController(
         return LiveVoiceEffect.StopAudio(at, reason, latency)
     }
 
-    /** Continuous sampler for UI animation; never mutates events/state. */
+    /** Sampler for UI animation; follows actual TTS audio frames and is 0 on silence/stop. */
     fun visualAt(nowMs: Long): VisualSpeechState {
         val cur = _state.value
-        if (!cur.speaking || ttsStartAt <= 0) {
-            return VisualSpeechState(speaking = cur.speaking, mouthOpen = if (cur.speaking) _visual.value.mouthOpen else 0f)
-        }
+        if (!cur.speaking || ttsStartAt <= 0) return VisualSpeechState(speaking = false, mouthOpen = 0f)
         val elapsed = nowMs - ttsStartAt
         if (ttsDurationMs > 0 && elapsed > ttsDurationMs) return VisualSpeechState(speaking = false, mouthOpen = 0f)
-        val mouth = lipEnvelope(elapsed.coerceAtLeast(0L), ttsDurationMs, 0.72f)
-        return VisualSpeechState(speaking = true, mouthOpen = mouth)
+        if (ttsFramesSeen) {
+            return VisualSpeechState(speaking = true, mouthOpen = lastFrameMouthOpen.coerceIn(0f, 1f))
+        }
+        return VisualSpeechState(speaking = true, mouthOpen = 0f)
     }
 
     /** Position-independent snapshot for process/activity continuity checks. */

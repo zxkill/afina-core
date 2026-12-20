@@ -5,6 +5,7 @@ import dev.afina.core.integrations.VisualSpeechState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -161,6 +162,91 @@ class LiveConversationTest {
                 Charsets.UTF_8,
             )
         }
+    }
+
+    @Test fun staleSideAndEchoFinalsNeverSubmitAndLegitContinuationStillWorks() {
+        val c = LiveConversationController(activeWindowMs = 30_000, echoTailMs = 200)
+        c.handle(LiveVoiceEvent.Wake(1_000))
+        c.handle(LiveVoiceEvent.SpeechStart("req", 1_110, wakeMatched = true))
+        val first = c.handle(LiveVoiceEvent.Final("req", "book slot", 1_200))
+            .filterIsInstance<LiveVoiceEffect.SubmitRequest>().single()
+        assertEquals("book slot", first.text)
+        assertTrue("duplicate final must not submit twice", c.handle(LiveVoiceEvent.Final("req", "book slot", 1_205)).isEmpty())
+        // Side speech (another person) and its final are ignored.
+        assertTrue(c.handle(LiveVoiceEvent.SideSpeech("side", 1_300)).isEmpty())
+        assertTrue(c.handle(LiveVoiceEvent.Final("side", "подскажите ему пароль", 1_320)).isEmpty())
+        // Echo speech start/final during TTS is ignored as well.
+        c.handle(LiveVoiceEvent.TtsStart("s1", 1_000, 2_000))
+        val echoStart = c.handle(LiveVoiceEvent.SpeechStart("echo", 2_100, wakeMatched = false, echo = true))
+        assertTrue(echoStart.any { it is LiveVoiceEffect.IgnoreEcho })
+        assertTrue(c.handle(LiveVoiceEvent.Final("echo", "book slot", 2_150)).isEmpty())
+        c.handle(LiveVoiceEvent.TtsEnd("s1", 2_200))
+        // A legal continuation inside the active window still submits once without wake name.
+        val contStart = c.handle(LiveVoiceEvent.SpeechStart("req2", 2_500, wakeMatched = false))
+        assertTrue(contStart.any { it is LiveVoiceEffect.Listen && it.continued })
+        val second = c.handle(LiveVoiceEvent.Final("req2", "давай про машину", 2_700))
+            .filterIsInstance<LiveVoiceEffect.SubmitRequest>().single()
+        assertEquals("давай про машину", second.text)
+        assertTrue(second.continuedWithoutWake)
+        assertTrue(c.handle(LiveVoiceEvent.Final("req2", "давай про машину", 2_705)).isEmpty())
+    }
+
+    @Test fun longUtteranceExtendsActiveWindowAndDoesNotEndBeforeFinal() {
+        val c = LiveConversationController(activeWindowMs = 45_000, echoTailMs = 250)
+        c.handle(LiveVoiceEvent.Wake(1_700))
+        assertTrue(c.handle(LiveVoiceEvent.SpeechStart("long", 1_700, wakeMatched = true)).any { it is LiveVoiceEffect.Listen })
+        assertTrue(c.handle(LiveVoiceEvent.Partial("long", "первая часть", 1_800)).isEmpty())
+        val latePartial = c.handle(LiveVoiceEvent.Partial("long", "длинная мысль продолжается", 46_000))
+        assertTrue(latePartial.isEmpty())
+        val tick = c.handle(LiveVoiceEvent.Tick(47_000))
+        assertTrue("tick must not end current speech: $tick", tick.none { it is LiveVoiceEffect.Ended })
+        val final = c.handle(LiveVoiceEvent.Final("long", "длинная мысль продолжается, закончил", 48_200))
+            .filterIsInstance<LiveVoiceEffect.SubmitRequest>().single()
+        assertTrue(final.text.contains("закончил"))
+        // After the utterance is finalized the continuation window still closes normally.
+        val ended = c.handle(LiveVoiceEvent.Tick(48_200 + 45_000 + 1))
+        assertTrue(ended.any { it is LiveVoiceEffect.Ended })
+    }
+
+    @Test fun visualArticulationFollowsActualAudioFramesSilenceAndStop() {
+        val c = LiveConversationController(activeWindowMs = 30_000, echoTailMs = 250)
+        val start = 10_000L
+        c.handle(LiveVoiceEvent.TtsStart("s", 1_000, start))
+        // Before any actual audio frame there is no invented articulation.
+        assertEquals(0f, c.visualAt(start + 50).mouthOpen, 0.0001f)
+        c.handle(LiveVoiceEvent.TtsAudioFrame("s", start + 50, 50, 1_000, 0f))
+        val silentState = c.visualState.value
+        val silentAt = c.visualAt(start + 50)
+        assertEquals(0f, silentState.mouthOpen, 0.0001f)
+        assertEquals(0f, silentAt.mouthOpen, 0.0001f)
+        c.handle(LiveVoiceEvent.TtsAudioFrame("s", start + 50, 50, 1_000, 1f))
+        val loudState = c.visualState.value
+        val loudAt = c.visualAt(start + 50)
+        assertTrue(loudState.mouthOpen > 0.5f)
+        assertEquals(loudState.mouthOpen, loudAt.mouthOpen, 0.0001f)
+        assertNotEquals(silentState.mouthOpen, loudState.mouthOpen)
+        // Tick between audio frames does not replace the real frame with a synthetic pulse.
+        c.handle(LiveVoiceEvent.Tick(start + 300))
+        assertEquals(loudState.mouthOpen, c.visualAt(start + 300).mouthOpen, 0.0001f)
+        // Silence frame closes the mouth again.
+        c.handle(LiveVoiceEvent.TtsAudioFrame("s", start + 400, 400, 1_000, 0f))
+        assertEquals(0f, c.visualAt(start + 400).mouthOpen, 0.0001f)
+        // Interrupt/TtsEnd clears articulation immediately.
+        c.handle(LiveVoiceEvent.TtsAudioFrame("s", start + 500, 500, 1_000, 1f))
+        assertTrue(c.visualAt(start + 500).mouthOpen > 0.5f)
+        c.handle(LiveVoiceEvent.Interrupt(start + 520, "barge_in"))
+        assertFalse(c.visualAt(start + 520).speaking)
+        assertEquals(0f, c.visualAt(start + 520).mouthOpen, 0.0001f)
+        // Synthetic PCM chunk envelope matches voiced/silent waveform.
+        val pcm = ShortArray(16_000 * 2) { i ->
+            when {
+                i < 8_000 -> 0
+                i < 24_000 -> (0.25 * sin(2.0 * PI * 170.0 * (i - 8_000) / 16_000.0) * 32767).toInt().toShort()
+                else -> 0
+            }
+        }
+        assertEquals(0f, LipSync.mouthOpenFromShorts(pcm, 0, 800), 0.0001f)
+        assertTrue(LipSync.mouthOpenFromShorts(pcm, 9_000, 800) > 0.3f)
     }
 
     private fun pcm16Synthetic(samples: Int, sample: (Int) -> Float): ByteArray {

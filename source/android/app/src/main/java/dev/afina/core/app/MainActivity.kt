@@ -524,9 +524,8 @@ class MainActivity : AppCompatActivity() {
                             AudioFormat.ENCODING_PCM_16BIT, min, AudioTrack.MODE_STREAM,
                         )
                         audioTrack = track
-                        track.play()
-                        track.write(pcm, 0, pcm.size, AudioTrack.WRITE_BLOCKING)
-                        track.stop(); track.release()
+                        val sentenceId = "main-stream-${System.nanoTime()}"
+                        playPcmWithLive(track, pcm, w.sampleRate, sentenceId) { audioTrack === track }
                         if (audioTrack === track) audioTrack = null
                     } catch (e: Throwable) {
                         audioTrack = null
@@ -655,7 +654,6 @@ class MainActivity : AppCompatActivity() {
 
     private fun playWav(bytes: ByteArray) {
         scope.launch(Dispatchers.IO) {
-            var sentenceId = ""
             try {
                 val wav = WavReader.read(bytes)
                 val pcm = ShortArray(wav.samples.size) {
@@ -667,23 +665,55 @@ class MainActivity : AppCompatActivity() {
                     AudioManager.STREAM_MUSIC, wav.sampleRate, AudioFormat.CHANNEL_OUT_MONO,
                     AudioFormat.ENCODING_PCM_16BIT, min, AudioTrack.MODE_STREAM,
                 )
-                sentenceId = "main-wav-${System.nanoTime()}"
-                val durationMs = (pcm.size * 1000L / wav.sampleRate.coerceAtLeast(1)).coerceAtLeast(1L)
-                runtime.liveConversation.handle(
-                    dev.afina.core.speech.LiveVoiceEvent.TtsStart(sentenceId, durationMs, System.currentTimeMillis()),
-                )
-                track.play()
-                track.write(pcm, 0, pcm.size, AudioTrack.WRITE_BLOCKING)
-                track.stop(); track.release()
+                val sentenceId = "main-wav-${System.nanoTime()}"
+                playPcmWithLive(track, pcm, wav.sampleRate, sentenceId) {
+                    runtime.liveConversation.state.value.sentenceId == sentenceId
+                }
             } catch (e: Throwable) {
                 android.util.Log.e("MainActivity", "playWav failed", e)
-            } finally {
-                if (sentenceId.isNotBlank()) {
-                    runtime.liveConversation.handle(
-                        dev.afina.core.speech.LiveVoiceEvent.TtsEnd(sentenceId, System.currentTimeMillis()),
-                    )
-                }
             }
+        }
+    }
+
+    /** Streams actual PCM chunks and feeds lip-sync frames from the played audio; silence stays closed. */
+    private suspend fun playPcmWithLive(
+        track: AudioTrack,
+        pcm: ShortArray,
+        sampleRate: Int,
+        sentenceId: String,
+        isCurrent: () -> Boolean,
+    ) {
+        val durationMs = (pcm.size * 1000L / sampleRate.coerceAtLeast(1)).coerceAtLeast(1L)
+        runtime.liveConversation.handle(
+            dev.afina.core.speech.LiveVoiceEvent.TtsStart(sentenceId, durationMs, System.currentTimeMillis()),
+        )
+        try {
+            track.play()
+            val chunkSamples = (sampleRate * 50 / 1000).coerceAtLeast(160)
+            var written = 0
+            while (written < pcm.size) {
+                if (!isCurrent()) break
+                if (!runtime.liveConversation.state.value.speaking ||
+                    runtime.liveConversation.state.value.sentenceId != sentenceId) break
+                val count = minOf(chunkSamples, pcm.size - written)
+                val mouth = dev.afina.core.speech.LipSync.mouthOpenFromShorts(pcm, written, count)
+                track.write(pcm, written, count, AudioTrack.WRITE_BLOCKING)
+                written += count
+                val playedMs = (written * 1000L / sampleRate.coerceAtLeast(1)).coerceAtMost(durationMs)
+                runtime.liveConversation.handle(
+                    dev.afina.core.speech.LiveVoiceEvent.TtsAudioFrame(
+                        sentenceId, System.currentTimeMillis(), playedMs, durationMs, mouth,
+                    ),
+                )
+            }
+        } finally {
+            if (runtime.liveConversation.state.value.sentenceId == sentenceId) {
+                runtime.liveConversation.handle(
+                    dev.afina.core.speech.LiveVoiceEvent.TtsEnd(sentenceId, System.currentTimeMillis()),
+                )
+            }
+            runCatching { track.stop() }
+            runCatching { track.release() }
         }
     }
 

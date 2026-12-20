@@ -34,33 +34,60 @@ fun PresenceScreen(
     deviceIdOverride: String? = null,
     onBack: (() -> Unit)? = null,
 ) {
-    val deviceId = deviceIdOverride ?: runtime.localDeviceId() ?: "phone"
-    val userId = runtime.currentUser()?.userId ?: runtime.adminUser()?.userId ?: "qa"
+    val deviceId = deviceIdOverride ?: runtime.localDeviceId() ?: "local"
+    var userId by remember { mutableStateOf(runtime.currentUser()?.userId.orEmpty()) }
+    var locked by remember { mutableStateOf(runtime.isEffectivelyLocked()) }
     val liveSpeech by runtime.liveConversation.visualState.collectAsState()
     var localMode by remember(deviceId) { mutableStateOf(runtime.localPresenceMode(deviceId)) }
     var refreshKey by remember { mutableIntStateOf(0) }
+    var gateTick by remember { mutableIntStateOf(0) }
     var frame by remember { mutableStateOf<dev.afina.core.integrations.VisualFrame?>(null) }
     var frameError by remember { mutableStateOf("") }
+    var lastFrameKey by remember { mutableStateOf("") }
     var timeMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
-    LaunchedEffect(userId, deviceId, liveSpeech, refreshKey) {
-        val speech = liveSpeech
-        frame = withContext(Dispatchers.IO) {
-            runCatching { runtime.presenceFrame(userId, deviceId, speech) }.getOrElse {
+    // Slow trusted-context refresh: lock/user/module revocation clears the old frame; audio frames never reload the scene.
+    LaunchedEffect(Unit) {
+        while (true) {
+            kotlinx.coroutines.delay(2_000)
+            userId = runtime.currentUser()?.userId.orEmpty()
+            locked = runtime.isEffectivelyLocked()
+            gateTick++
+        }
+    }
+    LaunchedEffect(userId, deviceId, refreshKey, locked, gateTick) {
+        val contextKey = "$userId|$deviceId|$refreshKey|$locked"
+        if (contextKey != lastFrameKey) {
+            frame = null
+            frameError = ""
+            lastFrameKey = contextKey
+        }
+        if (userId.isBlank() || locked) {
+            frame = null
+            return@LaunchedEffect
+        }
+        val next = withContext(Dispatchers.IO) {
+            runCatching {
+                runtime.presenceFrame(userId, deviceId, dev.afina.core.integrations.VisualSpeechState())
+            }.getOrElse {
                 frameError = it.javaClass.simpleName
                 null
             }
         }
+        frame = next
+        if (next != null) frameError = ""
     }
     val scene = remember(frame?.sceneJson) { PresenceSceneParser.parse(frame?.sceneJson) }
-    val hidden = frame?.visible == false || localMode == "hidden" || scene == null
+    val hidden = locked || userId.isBlank() || frame?.visible == false || localMode == "hidden" || scene == null
     val staticMode = frame?.staticMode == true || localMode == "static" || frame?.reducedMotion == true
     val animating = !hidden && !staticMode
     LaunchedEffect(animating, frame?.sceneJson) {
         while (animating) {
-            timeMs = withFrameNanos { it / 1_000_000L }
+            // Keep the same epoch clock base as LiveConversationController event timestamps.
+            withFrameNanos { timeMs = System.currentTimeMillis() }
         }
     }
+    val visualSpeech = if (staticMode) liveSpeech else runtime.liveConversation.visualAt(timeMs)
 
     Column(
         Modifier.fillMaxSize().background(Color(0xFF07090C)).verticalScroll(rememberScrollState()).padding(16.dp),
@@ -70,7 +97,13 @@ fun PresenceScreen(
             Column(Modifier.weight(1f)) {
                 Text("Афина рядом", color = Color(0xFFB0BDB4), fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
                 Text(
-                    "Устройство: $deviceId · ${when (localMode) { "hidden" -> "скрыт локально"; "static" -> "статичный режим"; else -> "активный режим" }}",
+                    "Устройство: $deviceId · ${when {
+                        locked -> "заблокировано"
+                        userId.isBlank() -> "нет активного пользователя"
+                        localMode == "hidden" -> "скрыт локально"
+                        localMode == "static" -> "статичный режим"
+                        else -> "активный режим"
+                    }}",
                     color = Color(0xFF8FA69B), fontSize = 12.sp,
                 )
             }
@@ -88,14 +121,21 @@ fun PresenceScreen(
             ) {
                 if (hidden) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("Аватар скрыт на этом устройстве", color = Color(0xFFB0BDB4))
+                        Text(
+                            when {
+                                locked -> "Присутствие скрыто: устройство заблокировано"
+                                userId.isBlank() -> "Присутствие скрыто: нет активного пользователя"
+                                else -> "Аватар скрыт на этом устройстве"
+                            },
+                            color = Color(0xFFB0BDB4),
+                        )
                         Text("Голос и поручения продолжают работать", color = Color(0xFF8FA69B), fontSize = 12.sp)
                     }
                 } else if (scene != null) {
                     key(scene) {
                         PresenceViewport(
                             scene = scene,
-                            speech = runtime.liveConversation.visualAt(timeMs),
+                            speech = visualSpeech,
                             timeMs = timeMs,
                             staticMode = staticMode,
                             modifier = Modifier.fillMaxSize(),
