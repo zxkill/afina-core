@@ -352,6 +352,20 @@ class AssistantRuntime(val context: Context) {
                 .recentObservations(userId, purpose, limit.coerceIn(1, 20))
         }
     }
+    private val moduleProjectBridge = object : dev.afina.core.integrations.ModuleProjectBridge {
+        override fun handoffProject(
+            userId: String, handoffId: String, title: String, goal: String,
+            constraints: List<String>, deadlineAt: Long?, budgetLimit: Int?, facts: Map<String, String>,
+        ): String? {
+            if (isEffectivelyLocked()) return null
+            val target = toolRuntime.modules().firstOrNull { m ->
+                m.builtin is dev.afina.core.integrations.ModuleProjectBridge &&
+                    toolRuntime.isModuleEnabled(userId, m.manifest.id)
+            } ?: return null
+            return (target.builtin as dev.afina.core.integrations.ModuleProjectBridge)
+                .handoffProject(userId, handoffId, title, goal, constraints, deadlineAt, budgetLimit, facts)
+        }
+    }
     private val moduleHost = ModuleHost(
         context, dev.afina.core.integrations.CoreModuleData(store),
         permissions, oauth, events, metrics, llm, scope,
@@ -361,6 +375,7 @@ class AssistantRuntime(val context: Context) {
         moduleDiaryBridge,
         moduleInitiativeBridge,
         moduleObservationBridge,
+        moduleProjectBridge,
     ).also { it.feedRouter = dev.afina.core.integrations.RuntimeFeeds(toolRuntime, ::isEffectivelyLocked) }
     val moduleInstaller = ModuleInstaller(
         store, toolRuntime, context.filesDir,

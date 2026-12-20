@@ -51,3 +51,23 @@ interface ModuleObservationBridge {
 }
 
 object UnavailableModuleObservationBridge : ModuleObservationBridge
+
+/**
+ * Additive SDK bridge (Core 0.8.1): an idempotent handoff from a strategy
+ * agreement to one personal project owned by the projects module. The target
+ * module remains the owner of its state and permission boundary.
+ */
+interface ModuleProjectBridge {
+    fun handoffProject(
+        userId: String,
+        handoffId: String,
+        title: String,
+        goal: String,
+        constraints: List<String>,
+        deadlineAt: Long?,
+        budgetLimit: Int?,
+        facts: Map<String, String>,
+    ): String? = null
+}
+
+object UnavailableModuleProjectBridge : ModuleProjectBridge
