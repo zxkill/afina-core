@@ -71,3 +71,33 @@ interface ModuleProjectBridge {
 }
 
 object UnavailableModuleProjectBridge : ModuleProjectBridge
+
+/** Generic platform state for avatar/room rendering: lip envelope + expression cue. */
+data class VisualSpeechState(
+    val speaking: Boolean = false,
+    val mouthOpen: Float = 0f,
+    val expression: String = "neutral",
+    val gesture: String = "",
+    val blink: Float = 0f,
+)
+
+/** Module-owned vector scene plus local visibility flags for the platform renderer. */
+data class VisualFrame(
+    val sceneJson: String,
+    val visible: Boolean = true,
+    val staticMode: Boolean = false,
+    val reducedMotion: Boolean = false,
+    val title: String = "",
+    val styleId: String = "",
+)
+
+/**
+ * Additive SDK v1 capability (Core 0.9.0): a module owns visual styling/room
+ * content and privacy filtering, while the core owns the generic vector
+ * renderer and local device visibility. Frames must never contain secrets.
+ */
+interface ModuleVisualBridge {
+    fun visualFrame(userId: String, deviceId: String, speech: VisualSpeechState): VisualFrame? = null
+}
+
+object UnavailableModuleVisualBridge : ModuleVisualBridge

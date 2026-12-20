@@ -498,6 +498,7 @@ class MainActivity : AppCompatActivity() {
         streamJob?.cancel()
         streamJob = null
         audioQueue.clear()
+        runCatching { runtime.liveConversation.handle(dev.afina.core.speech.LiveVoiceEvent.Interrupt(System.currentTimeMillis(), "stream_stop")) }
         try { audioTrack?.pause(); audioTrack?.flush(); audioTrack?.release() } catch (_: Throwable) {}
         audioTrack = null
         activityText.text = "Остановлено"
@@ -654,6 +655,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun playWav(bytes: ByteArray) {
         scope.launch(Dispatchers.IO) {
+            var sentenceId = ""
             try {
                 val wav = WavReader.read(bytes)
                 val pcm = ShortArray(wav.samples.size) {
@@ -665,11 +667,22 @@ class MainActivity : AppCompatActivity() {
                     AudioManager.STREAM_MUSIC, wav.sampleRate, AudioFormat.CHANNEL_OUT_MONO,
                     AudioFormat.ENCODING_PCM_16BIT, min, AudioTrack.MODE_STREAM,
                 )
+                sentenceId = "main-wav-${System.nanoTime()}"
+                val durationMs = (pcm.size * 1000L / wav.sampleRate.coerceAtLeast(1)).coerceAtLeast(1L)
+                runtime.liveConversation.handle(
+                    dev.afina.core.speech.LiveVoiceEvent.TtsStart(sentenceId, durationMs, System.currentTimeMillis()),
+                )
                 track.play()
                 track.write(pcm, 0, pcm.size, AudioTrack.WRITE_BLOCKING)
                 track.stop(); track.release()
             } catch (e: Throwable) {
                 android.util.Log.e("MainActivity", "playWav failed", e)
+            } finally {
+                if (sentenceId.isNotBlank()) {
+                    runtime.liveConversation.handle(
+                        dev.afina.core.speech.LiveVoiceEvent.TtsEnd(sentenceId, System.currentTimeMillis()),
+                    )
+                }
             }
         }
     }

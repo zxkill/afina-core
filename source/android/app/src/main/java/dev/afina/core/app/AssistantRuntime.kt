@@ -69,6 +69,7 @@ class AssistantRuntime(val context: Context) {
     val conversation = dev.afina.core.chat.ConversationService(store)
     val llm = LlmGateway(store, metrics, log)
     val speech = SpeechService(context, store, metrics)
+    val liveConversation = dev.afina.core.speech.LiveConversationController()
     private val speechModels = dev.afina.core.setup.SpeechModels(context)
     val speechPreparation = speechModels.state
     val updates = dev.afina.core.setup.CoreUpdates(context)
@@ -368,6 +369,21 @@ class AssistantRuntime(val context: Context) {
             }.getOrNull()
         }
     }
+    private val moduleVisualBridge = object : dev.afina.core.integrations.ModuleVisualBridge {
+        override fun visualFrame(
+            userId: String, deviceId: String, speech: dev.afina.core.integrations.VisualSpeechState,
+        ): dev.afina.core.integrations.VisualFrame? {
+            if (userId.isBlank() || deviceId.isBlank() || isEffectivelyLocked()) return null
+            val target = toolRuntime.modules().firstOrNull { m ->
+                m.builtin is dev.afina.core.integrations.ModuleVisualBridge &&
+                    toolRuntime.isModuleEnabled(userId, m.manifest.id)
+            } ?: return null
+            return runCatching {
+                (target.builtin as dev.afina.core.integrations.ModuleVisualBridge)
+                    .visualFrame(userId, deviceId, speech)
+            }.getOrNull()
+        }
+    }
     private val moduleHost = ModuleHost(
         context, dev.afina.core.integrations.CoreModuleData(store),
         permissions, oauth, events, metrics, llm, scope,
@@ -379,6 +395,7 @@ class AssistantRuntime(val context: Context) {
         moduleObservationBridge,
     ).also {
         it.projectBridge = moduleProjectBridge
+        it.visualBridge = moduleVisualBridge
         it.feedRouter = dev.afina.core.integrations.RuntimeFeeds(toolRuntime, ::isEffectivelyLocked)
     }
     val moduleInstaller = ModuleInstaller(
@@ -394,6 +411,19 @@ class AssistantRuntime(val context: Context) {
 
     fun moduleStorage(moduleId: String, userId: String): dev.afina.core.integrations.ModuleStorage =
         moduleHost.storage(moduleId, userId)
+
+    fun presenceFrame(
+        userId: String, deviceId: String, speech: dev.afina.core.integrations.VisualSpeechState,
+    ): dev.afina.core.integrations.VisualFrame? = moduleVisualBridge.visualFrame(userId, deviceId, speech)
+
+    /** Local per-device visual visibility; does not affect voice or tools. */
+    fun localPresenceMode(deviceId: String): String =
+        store.getSetting("presence_local_mode:${deviceId.take(80)}")?.takeIf { it in setOf("active", "static", "hidden") } ?: "active"
+
+    fun setLocalPresenceMode(deviceId: String, mode: String) {
+        if (mode !in setOf("active", "static", "hidden")) return
+        store.setSetting("presence_local_mode:${deviceId.take(80)}", mode)
+    }
 
     fun memoryExtension(): MemoryExtension? = toolRuntime.module("memory")?.builtin as? MemoryExtension
     private fun memoryExtensionFor(userId: String): MemoryExtension? =

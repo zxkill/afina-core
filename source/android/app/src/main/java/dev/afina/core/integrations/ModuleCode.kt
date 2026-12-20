@@ -49,6 +49,9 @@ class ModuleHost(
     /** Optional project handoff bridge (Core 0.8.1, additive getter). */
     var projectBridge: ModuleProjectBridge = UnavailableModuleProjectBridge
         internal set
+    /** Optional visual avatar/room scene provider (Core 0.9.0, additive getter). */
+    var visualBridge: ModuleVisualBridge = UnavailableModuleVisualBridge
+        internal set
     internal var feedRouter: RuntimeFeeds? = null
     internal fun scoped(manifest: ModuleManifest): ModuleHost {
         val router = feedRouter ?: return this
@@ -56,6 +59,7 @@ class ModuleHost(
             scheduler,accessLocked,diary,initiatives,observations).also {
             it.feeds = router.forModule(manifest)
             it.projectBridge = projectBridge
+            it.visualBridge = visualBridge
         }
     }
 

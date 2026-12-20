@@ -11,6 +11,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.activity.compose.BackHandler
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Phone
@@ -203,7 +204,7 @@ private fun MainShell(
         return
     }
     val context = LocalContext.current
-    val sectionTitles = listOf("Обзор сервера", "Устройства и доступ", "Возможности и настройки", "Журнал команд")
+    val sectionTitles = listOf("Обзор сервера", "Устройства и доступ", "Возможности и настройки", "Журнал команд", "Афина рядом")
     Scaffold(
         topBar = {
             TopAppBar(
@@ -252,6 +253,12 @@ private fun MainShell(
                     icon = { Icon(Icons.Default.List, contentDescription = null) },
                     label = { Text("Журнал") },
                 )
+                NavigationBarItem(
+                    selected = tab == 4,
+                    onClick = { onTab(4) },
+                    icon = { Icon(Icons.Default.Favorite, contentDescription = null) },
+                    label = { Text("Афина") },
+                )
             }
         },
     ) { padding ->
@@ -270,6 +277,7 @@ private fun MainShell(
                 )
                 1 -> DevicesScreen(runtime, api, message)
                 2 -> CapabilitiesScreen(api, onSettingsPage, message)
+                4 -> PresenceScreen(runtime)
                 else -> JournalScreen(
                     api = api,
                     message = message,

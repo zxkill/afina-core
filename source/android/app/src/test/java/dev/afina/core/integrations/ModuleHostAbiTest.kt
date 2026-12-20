@@ -17,6 +17,14 @@ class ModuleHostAbiTest {
         )
         val getter = ModuleHost::class.java.getMethod("getProjectBridge")
         assertEquals(ModuleProjectBridge::class.java, getter.returnType)
+        val visualGetter = ModuleHost::class.java.getMethod("getVisualBridge")
+        assertEquals(ModuleVisualBridge::class.java, visualGetter.returnType)
+        assertTrue(
+            "visualBridge must also stay outside the SDK v1 constructor",
+            constructors.none { constructor ->
+                constructor.parameterTypes.any { it.name == ModuleVisualBridge::class.java.name }
+            },
+        )
     }
 
     @Test fun projectBridgeHasFailClosedDefaultImplementation() {

@@ -39,6 +39,7 @@ class ProductActivity : FragmentActivity() {
             "journal" -> 3
             "devices" -> 1
             "capabilities" -> 2
+            "presence" -> 4
             else -> 0
         }
         val dashboardOnStart = !forceOnboarding &&
