@@ -24,6 +24,25 @@ import java.net.Proxy
 import java.net.URL
 import java.util.UUID
 
+/**
+ * OpenCode gateways require the session header even for background jobs and
+ * other calls that have no authenticated user session. Keep a valid provided
+ * session unchanged, then an explicit profile header, and only otherwise
+ * generate an opaque per-call fallback (no user/request data, never logged).
+ */
+internal fun openCodeSessionHeader(
+    vendor: String,
+    sessionId: String?,
+    configuredHeaders: Map<String, String> = emptyMap(),
+): String? {
+    if (vendor.lowercase() !in setOf("opencode_go", "opencode")) return null
+    val explicitHeader = configuredHeaders.entries
+        .firstOrNull { it.key.equals("x-opencode-session", ignoreCase = true) }
+        ?.value
+    return listOf(sessionId, explicitHeader).firstOrNull { !it.isNullOrBlank() }
+        ?: ("ses_" + UUID.randomUUID().toString().replace("-", ""))
+}
+
 @Serializable
 data class LlmProviderConfig(
     val id: String,
@@ -1602,9 +1621,7 @@ class LlmGateway(
                 for ((k, v) in p.headers) if (k.lowercase() !in setOf("authorization", "user-agent", "content-type")) {
                     setRequestProperty(k, v)
                 }
-                if (p.vendor == "opencode_go" && !sessionId.isNullOrBlank()) {
-                    setRequestProperty("x-opencode-session", sessionId)
-                }
+                openCodeSessionHeader(p.vendor, sessionId, p.headers)?.let { setRequestProperty("x-opencode-session", it) }
                 auth(p)
             }
             val streaming = onDelta != null && p.supportsStreaming
