@@ -26,9 +26,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Face
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -38,11 +46,17 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import dev.afina.core.dashboard.CapabilityPins
+import dev.afina.core.dashboard.CapabilityService
+import dev.afina.core.dashboard.CoreCapability
+import dev.afina.core.dashboard.QuickAccessPolicy
+import dev.afina.core.dashboard.ResolvedPin
 import dev.afina.core.i18n.AppLanguage
 import androidx.compose.ui.unit.sp
 import dev.afina.core.app.AssistantRuntime
@@ -123,18 +137,31 @@ fun DashboardScreen(
     runtime: AssistantRuntime,
     oled: OledController,
     onOpenPanel: (String?, String?) -> Unit,
+    onRequestMic: () -> Unit = {},
+    onLoginRequested: () -> Unit = {},
+    onLogoutRequested: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val settings = runtime.settings
     var dash by remember { mutableStateOf(DashSnapshot()) }
     var battery by remember { mutableStateOf(BatteryState(0, false)) }
     var shadeOpen by remember { mutableStateOf(false) }
+    var quickRoute by remember { mutableStateOf<QuickRoute?>(null) }
+    var pinnedCapabilities by remember { mutableStateOf<List<ResolvedPin>>(emptyList()) }
+    var nowPageVisible by remember { mutableStateOf(true) }
     val wakeRequest by runtime.displayWakeRequest.collectAsState()
     val serverState by runtime.serverState.collectAsState()
+    val accessLocked by runtime.accessLocked.collectAsState()
     val wake by runtime.wakeState.collectAsState()
     val api = remember { LocalApi(runtime) }
     val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
     var confirmationBusy by remember(serverState.confirmationId) { mutableStateOf(false) }
+    val locked = serverState.locked || accessLocked || runtime.isEffectivelyLocked()
+
+    fun message(text: String) {
+        scope.launch { snackbar.showSnackbar(text) }
+    }
 
     LaunchedEffect(serverState.stage) {
         oled.updateListening(
@@ -146,6 +173,59 @@ fun DashboardScreen(
     }
     LaunchedEffect(wake.listening, wakeRequest) {
         if (wake.listening || wakeRequest > 0) oled.touch()
+    }
+
+    LaunchedEffect(oled.mode, serverState.locked) {
+        if (oled.mode != OledMode.ACTIVE || serverState.locked) quickRoute = null
+    }
+
+    // Pins and module metadata are local (no network). The refresh loop only
+    // runs on the visible, active "Сейчас" page: never at night, while locked,
+    // while the capability hub is open, or when another pager page is shown.
+    // Core-only pins skip catalog construction entirely.
+    val pinsRefreshActive = oled.mode == OledMode.ACTIVE &&
+        !locked &&
+        quickRoute == null &&
+        nowPageVisible
+    LaunchedEffect(pinsRefreshActive, accessLocked) {
+        if (!pinsRefreshActive) return@LaunchedEffect
+        while (true) {
+            val sessionUserId = runtime.currentUser()?.userId
+            val localOwnerUserId = if (sessionUserId == null) {
+                runtime.localOwnerPrincipal()?.userId
+            } else {
+                null
+            }
+            val ownerId = QuickAccessPolicy.userId(
+                sessionUserId = sessionUserId,
+                localOwnerUserId = localOwnerUserId,
+                allowLocalOwnerContext = true,
+                locked = locked,
+            )
+            pinnedCapabilities = if (ownerId == null) {
+                emptyList()
+            } else {
+                withContext(Dispatchers.IO) {
+                    val ids = runtime.dashboard.pinnedCapabilities(ownerId)
+                    if (ids.isEmpty()) {
+                        emptyList()
+                    } else {
+                        val modules = if (CapabilityPins.hasModulePins(ids)) {
+                            CapabilityService(runtime).modules(ownerId)
+                        } else {
+                            emptyList()
+                        }
+                        CapabilityPins.resolve(ids, modules)
+                    }
+                }
+            }
+            delay(4_000)
+        }
+    }
+    LaunchedEffect(locked) {
+        if (locked) {
+            pinnedCapabilities = emptyList()
+        }
     }
 
     LaunchedEffect(oled.mode) {
@@ -190,21 +270,48 @@ fun DashboardScreen(
                 },
         ) {
             when (oled.mode) {
-                OledMode.ACTIVE -> ActiveScene(
-                    runtime = runtime,
-                    settings = settings,
-                    oled = oled,
-                    dash = dash,
-                    state = serverState,
-                    battery = battery,
-                    onOpenPanel = onOpenPanel,
-                    onLock = { runtime.setAccessLocked(true, "dashboard") },
-                )
+                OledMode.ACTIVE -> {
+                    val activeQuick = quickRoute
+                    if (activeQuick != null) {
+                        QuickAccessHost(
+                            runtime = runtime,
+                            api = api,
+                            initialRoute = activeQuick,
+                            onExit = { quickRoute = null },
+                            onRequestMic = onRequestMic,
+                            message = ::message,
+                            onLogout = onLogoutRequested,
+                            onLogin = onLoginRequested,
+                            useLocalOwnerContext = true,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else {
+                        ActiveScene(
+                            runtime = runtime,
+                            settings = settings,
+                            oled = oled,
+                            dash = dash,
+                            state = serverState,
+                            battery = battery,
+                            pinned = pinnedCapabilities,
+                            onOpenPanel = onOpenPanel,
+                            onOpenQuick = { route -> quickRoute = route },
+                            onOpenPinsEditor = { quickRoute = QuickRoute.All },
+                            onOpenJournal = { quickRoute = QuickRoute.Journal },
+                            onNowVisibleChanged = { nowPageVisible = it },
+                            onLock = { runtime.setAccessLocked(true, "dashboard") },
+                        )
+                    }
+                }
                 OledMode.IDLE -> IdleScene(settings, oled, serverState)
                 OledMode.NIGHT -> NightScene(settings, oled, serverState)
                 OledMode.OFF -> Unit
             }
         }
+        SnackbarHost(
+            hostState = snackbar,
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 20.dp),
+        )
         // Top edge pull-down shade. It only occupies 32 dp and never blocks
         // the scene's central touch target.
         Box(
@@ -238,7 +345,7 @@ fun DashboardScreen(
                 },
             )
         }
-        if (serverState.locked) {
+        if (serverState.locked || locked) {
             AccessLockOverlay(runtime)
         } else if (oled.mode != OledMode.ACTIVE) {
             IconButton(
@@ -324,10 +431,48 @@ private fun ActiveScene(
     dash: DashSnapshot,
     state: ServerState,
     battery: BatteryState,
+    pinned: List<ResolvedPin>,
     onOpenPanel: (String?, String?) -> Unit,
+    onOpenQuick: (QuickRoute) -> Unit,
+    onOpenPinsEditor: () -> Unit,
+    onOpenJournal: () -> Unit,
+    onNowVisibleChanged: (Boolean) -> Unit,
     onLock: () -> Unit,
 ) {
+    if (state.locked) {
+        // Safe lock scene: no reply, phrases, pins, widgets or activity.
+        Column(
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            ClockBlock(
+                OledMode.ACTIVE,
+                82.sp,
+                showDate = true,
+                seconds = settings.getBool("clock_seconds"),
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.Lock, contentDescription = null, tint = Amber, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    "АФИНА ЗАБЛОКИРОВАНА",
+                    color = Amber,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    letterSpacing = 1.5.sp,
+                )
+            }
+            Text("Разблокируйте на дашборде, чтобы продолжить.", color = TextMuted, fontSize = 12.sp)
+        }
+        return
+    }
     val pager = rememberPagerState(pageCount = { ScenePage.entries.size })
+    LaunchedEffect(pager.currentPage) {
+        onNowVisibleChanged(pager.currentPage == ScenePage.NOW.ordinal)
+    }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 600.dp
         Column(Modifier.fillMaxSize()) {
@@ -345,10 +490,13 @@ private fun ActiveScene(
                         dash = dash,
                         state = state,
                         battery = battery,
-                        onOpenPanel = onOpenPanel,
+                        pinned = pinned,
+                        onOpenQuick = onOpenQuick,
+                        onOpenPinsEditor = onOpenPinsEditor,
+                        onOpenJournal = onOpenJournal,
                     )
                     ScenePage.WIDGETS -> WidgetsPage(runtime = runtime, onOpenPanel = onOpenPanel)
-                    ScenePage.ACTIVITY -> ActivityPage(dash, state, onOpenPanel)
+                    ScenePage.ACTIVITY -> ActivityPage(dash, state, onOpenJournal)
                 }
             }
             PageDots(
@@ -367,59 +515,83 @@ private fun NowPage(
     dash: DashSnapshot,
     state: ServerState,
     battery: BatteryState,
-    onOpenPanel: (String?, String?) -> Unit,
+    pinned: List<ResolvedPin>,
+    onOpenQuick: (QuickRoute) -> Unit,
+    onOpenPinsEditor: () -> Unit,
+    onOpenJournal: () -> Unit,
 ) {
+    val listening = state.stage == ServerStage.LISTENING || state.stage == ServerStage.WAKE
+    val busy = state.stage in setOf(
+        ServerStage.THINKING,
+        ServerStage.TOOL,
+        ServerStage.SPEAKING,
+        ServerStage.CONFIRM,
+    )
     val startListening = {
-        if (!runtime.requestManualListen()) {
-            runtime.updateServerState(
-                stage = ServerStage.ERROR,
-                error = if (runtime.settings.getBool("wake_mute")) "wake_muted" else "wake_disabled",
-            )
+        if (!runtime.isEffectivelyLocked() && !state.locked && !listening && !busy) {
+            if (!runtime.requestManualListen()) {
+                runtime.updateServerState(
+                    stage = ServerStage.ERROR,
+                    error = if (runtime.settings.getBool("wake_mute")) "wake_muted" else "wake_disabled",
+                )
+            }
         }
     }
-    val interaction = remember { MutableInteractionSource() }
     if (wide) {
         Row(
             Modifier
                 .fillMaxSize()
-                .padding(horizontal = 24.dp)
-                .clickable(interactionSource = interaction, indication = null) { startListening() },
+                .padding(horizontal = 24.dp),
             horizontalArrangement = Arrangement.spacedBy(24.dp),
         ) {
             Column(
-                Modifier.weight(0.9f).fillMaxHeight().verticalScroll(rememberScrollState()),
+                Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
-                horizontalAlignment = Alignment.Start,
             ) {
                 Spacer(Modifier.height(8.dp))
-                ClockBlock(
-                    OledMode.ACTIVE,
-                    if (wide) 98.sp else 72.sp,
-                    showDate = true,
-                    seconds = settings.getBool("clock_seconds"),
-                )
-                StageLine(state, onStop = { runtime.stopAnswer() })
-                Text(
-                    "Коснитесь сцены, чтобы сказать",
-                    color = TextMuted,
-                    fontSize = 11.sp,
-                    letterSpacing = 0.5.sp,
-                )
-                Spacer(Modifier.weight(1f))
-                Text(
-                    if (battery.charging) "${AppLanguage.t("НА ЗАРЯДКЕ", "CHARGING")} ${battery.percent}%"
-                    else "${AppLanguage.t("БАТАРЕЯ", "BATTERY")} ${battery.percent}%",
-                    color = TextMuted,
-                    fontSize = 10.sp,
-                    letterSpacing = 1.sp,
+                NowConversation(
+                    runtime = runtime,
+                    settings = settings,
+                    state = state,
+                    battery = battery,
+                    wide = true,
+                    onOpenJournal = onOpenJournal,
                 )
             }
             Column(
-                Modifier.weight(1.2f).fillMaxHeight().verticalScroll(rememberScrollState()),
+                Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Spacer(Modifier.height(8.dp))
-                DialogueCard(state, onOpenPanel)
+                SectionLabel("БЫСТРЫЕ ДЕЙСТВИЯ")
+                NowActionGrid(
+                    speakEnabled = !listening && !busy,
+                    speakHint = if (listening) "Слушаю…" else null,
+                    onSpeak = startListening,
+                    onOpenChat = { onOpenQuick(QuickRoute.Chat()) },
+                    onOpenPresence = { onOpenQuick(QuickRoute.Presence) },
+                    onOpenCapabilities = { onOpenQuick(QuickRoute.All) },
+                )
+                Spacer(Modifier.height(2.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    SectionLabel("ЗАКРЕПЛЕНО", Modifier.weight(1f))
+                    if (pinned.isNotEmpty()) {
+                        TextButton(onClick = onOpenPinsEditor) {
+                            Text("Настроить", color = TextMuted, fontSize = 11.sp)
+                        }
+                    }
+                }
+                if (pinned.isEmpty()) {
+                    Text(
+                        "Закрепите нужные модули и разделы в «Все возможности».",
+                        color = TextMuted,
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp,
+                    )
+                } else {
+                    PinnedGrid(pinned, onOpenQuick)
+                }
+                Spacer(Modifier.height(8.dp))
             }
         }
     } else {
@@ -427,26 +599,264 @@ private fun NowPage(
             Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 18.dp, vertical = 8.dp)
-                .clickable(interactionSource = interaction, indication = null) { startListening() },
+                .padding(horizontal = 18.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            ClockBlock(
-                OledMode.ACTIVE,
-                69.sp,
-                showDate = true,
-                seconds = settings.getBool("clock_seconds"),
+            NowConversation(
+                runtime = runtime,
+                settings = settings,
+                state = state,
+                battery = battery,
+                wide = false,
+                onOpenJournal = onOpenJournal,
             )
-            StageLine(state, onStop = { runtime.stopAnswer() }, onStartListen = startListening)
-            DialogueCard(state, onOpenPanel)
-            Text(
-                if (battery.charging) "${AppLanguage.t("НА ЗАРЯДКЕ", "CHARGING")} ${battery.percent}%"
-                else "${AppLanguage.t("БАТАРЕЯ", "BATTERY")} ${battery.percent}%",
-                color = TextMuted,
-                fontSize = 10.sp,
-                letterSpacing = 1.sp,
+            NowActionGrid(
+                speakEnabled = !listening && !busy,
+                speakHint = if (listening) "Слушаю…" else null,
+                onSpeak = startListening,
+                onOpenChat = { onOpenQuick(QuickRoute.Chat()) },
+                onOpenPresence = { onOpenQuick(QuickRoute.Presence) },
+                onOpenCapabilities = { onOpenQuick(QuickRoute.All) },
             )
+            if (pinned.isNotEmpty()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    SectionLabel("ЗАКРЕПЛЕНО", Modifier.weight(1f))
+                    TextButton(onClick = onOpenPinsEditor) {
+                        Text("Изменить", color = TextMuted, fontSize = 11.sp)
+                    }
+                }
+                PinnedGrid(pinned, onOpenQuick)
+            }
         }
+    }
+}
+
+@Composable
+private fun NowConversation(
+    runtime: AssistantRuntime,
+    settings: SettingsRegistryView,
+    state: ServerState,
+    battery: BatteryState,
+    wide: Boolean,
+    onOpenJournal: () -> Unit,
+) {
+    ClockBlock(
+        OledMode.ACTIVE,
+        if (wide) 82.sp else 68.sp,
+        showDate = true,
+        seconds = settings.getBool("clock_seconds"),
+    )
+    StageLine(state, onStop = { runtime.stopAnswer() })
+    DialogueCard(state, onOpenJournal)
+    Text(
+        "Нажмите «Говорить», чтобы начать разговор",
+        color = TextMuted,
+        fontSize = 11.sp,
+    )
+    Text(
+        if (battery.charging) "${AppLanguage.t("НА ЗАРЯДКЕ", "CHARGING")} ${battery.percent}%"
+        else "${AppLanguage.t("БАТАРЕЯ", "BATTERY")} ${battery.percent}%",
+        color = TextMuted,
+        fontSize = 10.sp,
+        letterSpacing = 1.sp,
+    )
+}
+
+@Composable
+private fun NowActionGrid(
+    speakEnabled: Boolean,
+    speakHint: String?,
+    onSpeak: () -> Unit,
+    onOpenChat: () -> Unit,
+    onOpenPresence: () -> Unit,
+    onOpenCapabilities: () -> Unit,
+) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        NowActionTile(
+            label = "Говорить",
+            icon = Icons.Default.PlayArrow,
+            accent = Mint,
+            onClick = onSpeak,
+            enabled = speakEnabled,
+            hint = speakHint,
+            modifier = Modifier.weight(1f),
+        )
+        NowActionTile(
+            label = "Чат",
+            icon = Icons.Default.Send,
+            accent = Blue,
+            onClick = onOpenChat,
+            modifier = Modifier.weight(1f),
+        )
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        NowActionTile(
+            label = "Афина",
+            icon = Icons.Default.Face,
+            accent = Amber,
+            onClick = onOpenPresence,
+            modifier = Modifier.weight(1f),
+        )
+        NowActionTile(
+            label = "Все возможности",
+            icon = Icons.Default.Build,
+            accent = Mint,
+            onClick = onOpenCapabilities,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+@Composable
+private fun NowActionTile(
+    label: String,
+    icon: ImageVector,
+    accent: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    hint: String? = null,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    Row(
+        modifier
+            .heightIn(min = 68.dp)
+            .background(SurfaceBlack, RoundedCornerShape(16.dp))
+            .border(
+                1.dp,
+                if (enabled) Color(0xFF1D1D1D) else Color(0xFF131313),
+                RoundedCornerShape(16.dp),
+            )
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                enabled = enabled,
+                onClick = onClick,
+            )
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            icon,
+            contentDescription = null,
+            tint = if (enabled) accent else TextMuted.copy(alpha = 0.5f),
+            modifier = Modifier.size(22.dp),
+        )
+        Spacer(Modifier.width(9.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                label,
+                color = if (enabled) TextPrimary else TextMuted,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                lineHeight = 18.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (!hint.isNullOrBlank()) {
+                Text(
+                    hint,
+                    color = TextMuted,
+                    fontSize = 10.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PinnedGrid(
+    pinned: List<ResolvedPin>,
+    onOpenQuick: (QuickRoute) -> Unit,
+) {
+    pinned.chunked(2).forEach { row ->
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            row.forEach { pin ->
+                val route = quickRouteForPinned(pin)
+                if (route != null) {
+                    PinnedCapabilityTile(
+                        pin = pin,
+                        modifier = Modifier.weight(1f),
+                        onClick = { onOpenQuick(route) },
+                    )
+                } else {
+                    Spacer(Modifier.weight(1f))
+                }
+            }
+            if (row.size == 1) Spacer(Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+private fun PinnedCapabilityTile(
+    pin: ResolvedPin,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    Row(
+        modifier
+            .heightIn(min = 58.dp)
+            .background(SurfaceBlack, RoundedCornerShape(14.dp))
+            .border(1.dp, Color(0xFF1D1D1D), RoundedCornerShape(14.dp))
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val icon = when (pin.core) {
+            CoreCapability.JOURNAL -> Icons.Default.List
+            CoreCapability.WIDGETS -> Icons.Default.Home
+            CoreCapability.SETTINGS -> Icons.Default.Settings
+            CoreCapability.PHONE -> Icons.Default.Phone
+            null -> Icons.Default.Star
+        }
+        Icon(
+            icon,
+            contentDescription = null,
+            tint = if (pin.core != null) Mint else Amber,
+            modifier = Modifier.size(18.dp),
+        )
+        Spacer(Modifier.width(8.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                pin.title,
+                color = TextPrimary,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                lineHeight = 17.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (pin.subtitle.isNotBlank()) {
+                Text(
+                    pin.subtitle,
+                    color = TextMuted,
+                    fontSize = 10.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+private fun quickRouteForPinned(pin: ResolvedPin): QuickRoute? {
+    pin.core?.let { core ->
+        return when (core) {
+            CoreCapability.JOURNAL -> QuickRoute.Journal
+            CoreCapability.WIDGETS -> QuickRoute.Widgets
+            CoreCapability.SETTINGS -> QuickRoute.Settings()
+            CoreCapability.PHONE -> QuickRoute.Phone
+        }
+    }
+    val module = pin.module ?: return null
+    return if (module.panels.isNotEmpty()) {
+        QuickRoute.ModulePanels(module.moduleId, module.panels.firstOrNull()?.panelId)
+    } else {
+        QuickRoute.ModuleInfo(module.moduleId)
     }
 }
 
@@ -456,7 +866,7 @@ private fun NowPage(
 private fun ActivityPage(
     dash: DashSnapshot,
     state: ServerState,
-    onOpenPanel: (String?, String?) -> Unit,
+    onOpenJournal: () -> Unit,
 ) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
@@ -487,17 +897,17 @@ private fun ActivityPage(
         }
         MetricCard("ПЕРВЫЙ ЗВУК", latencyPair(dash.firstAudioP50, dash.firstAudioP95), "p50 / p95 · голосовая активация", Mint, Modifier.fillMaxWidth())
         MetricCard("ПРОЦЕССОР", dash.cpuset.ifBlank { "—" }, "${dash.cores} ядер", Amber, Modifier.fillMaxWidth())
-        ActivityList(dash.traces, onOpenPanel)
+        ActivityList(dash.traces, onOpenJournal)
         Spacer(Modifier.height(8.dp))
     }
 }
 
 @Composable
-private fun ActivityList(traces: List<RequestTrace>, onOpenPanel: (String?, String?) -> Unit) {
+private fun ActivityList(traces: List<RequestTrace>, onOpenJournal: () -> Unit) {
     HairlineCard(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             SectionLabel("ПОСЛЕДНИЕ КОМАНДЫ", Modifier.weight(1f))
-            TextButton(onClick = { onOpenPanel("journal", null) }) { Text("Журнал") }
+            TextButton(onClick = onOpenJournal) { Text("Журнал") }
         }
         if (traces.isEmpty()) {
             Text("Команд пока нет. Скажите «Афина…».", color = TextMuted, fontSize = 12.sp)
@@ -548,13 +958,13 @@ private fun WidgetsPage(
 // ------------------------------------------------------------------ cards
 
 @Composable
-private fun DialogueCard(state: ServerState, onOpenPanel: (String?, String?) -> Unit) {
+private fun DialogueCard(state: ServerState, onOpenJournal: () -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     HairlineCard(Modifier.fillMaxWidth()) {
         SectionLabel("ВЫ СКАЗАЛИ")
         Text(
             if (state.locked) "Команды отключены"
-            else state.lastPhrase.ifBlank { "Скажите «Афина…» или коснитесь сцены." },
+            else state.lastPhrase.ifBlank { "Скажите «Афина…» или нажмите «Говорить»." },
             color = TextMuted,
             fontSize = 17.sp,
             lineHeight = 22.sp,
@@ -563,7 +973,7 @@ private fun DialogueCard(state: ServerState, onOpenPanel: (String?, String?) -> 
             modifier = Modifier.clickable { if (!state.locked) expanded = !expanded },
         )
         Spacer(Modifier.height(6.dp))
-        SectionLabel("АФИНА")
+        SectionLabel("ОТВЕТ")
         Text(
             if (state.locked) "Разблокируйте на дашборде, чтобы продолжить."
             else state.lastReply.ifBlank { "Готова помочь." },
@@ -577,7 +987,7 @@ private fun DialogueCard(state: ServerState, onOpenPanel: (String?, String?) -> 
         if (state.stage == ServerStage.ERROR && !state.locked) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(errorText(state.errorCode), color = Coral, fontSize = 12.sp, modifier = Modifier.weight(1f))
-                TextButton(onClick = { onOpenPanel("journal", null) }) { Text("Подробнее") }
+                TextButton(onClick = onOpenJournal) { Text("Подробнее") }
             }
         }
     }

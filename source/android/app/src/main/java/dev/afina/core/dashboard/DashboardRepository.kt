@@ -97,4 +97,18 @@ class DashboardRepository(private val store: CoreStore) {
 
     fun moveWidget(userId: String, screenId: String, instanceId: String, delta: Int): Boolean =
         store.moveDashboardWidget(userId, screenId, instanceId, delta)
+
+    /** Stable capability pin ids in the user's chosen order. */
+    fun pinnedCapabilities(userId: String): List<String> =
+        CapabilityPins.decode(store.getSetting(CapabilityPins.key(userId)))
+
+    fun setPinnedCapabilities(userId: String, ids: List<String>) {
+        store.setSetting(CapabilityPins.key(userId), CapabilityPins.encode(ids))
+    }
+
+    fun togglePinnedCapability(userId: String, pinId: String): List<String> {
+        val next = CapabilityPins.toggle(pinnedCapabilities(userId), pinId)
+        setPinnedCapabilities(userId, next)
+        return next
+    }
 }

@@ -109,6 +109,7 @@ fun SettingsDetailScreen(
     onRequestMic: () -> Unit,
     message: (String) -> Unit,
     onNavigate: (String) -> Unit = {},
+    chatDraft: String? = null,
 ) {
     Scaffold(topBar = {
         TopAppBar(
@@ -140,7 +141,7 @@ fun SettingsDetailScreen(
                 "panels" -> ModulePanelsScreen(runtime)
                 "catalog" -> ModuleCatalogScreen(api) { onNavigate("integrations") }
                 "phone_permissions" -> PhonePermissionsScreen()
-                "chat" -> ChatScreen(runtime, api, onRequestMic, message)
+                "chat" -> ChatScreen(runtime, api, onRequestMic, message, initialDraft = chatDraft)
                 else -> Text("Раздел не найден")
             }
         }
@@ -169,7 +170,7 @@ private fun pageTitle(page: String) = when (page) {
     "catalog" -> "Каталог модулей"
     "phone_permissions" -> "Функции телефона"
     "memory" -> "Память"
-    "chat" -> "Проверка команды"
+    "chat" -> "Чат"
     else -> "Настройки"
 }
 

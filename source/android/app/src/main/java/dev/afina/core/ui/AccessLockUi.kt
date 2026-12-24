@@ -41,11 +41,13 @@ import dev.afina.core.app.AssistantRuntime
  * widgets remain visible, but no dashboard control can be used while locked.
  */
 @Composable
-fun AccessLockOverlay(runtime: AssistantRuntime, modifier: Modifier = Modifier) {
+fun AccessLockOverlay(runtime: AssistantRuntime, modifier: Modifier = Modifier, opaque: Boolean = false) {
     val context = LocalContext.current
     val activity = context.findFragmentActivity()
     Box(
-        modifier.fillMaxSize(),
+        modifier
+            .fillMaxSize()
+            .then(if (opaque) Modifier.background(Color.Black) else Modifier),
     ) {
         Box(
             Modifier

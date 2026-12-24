@@ -1,11 +1,13 @@
 package dev.afina.core.ui
 
+import android.Manifest
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.fragment.app.FragmentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -22,6 +24,7 @@ import dev.afina.core.i18n.LocalizedContent
  */
 class DashboardActivity : FragmentActivity() {
     private lateinit var oled: OledController
+    private val micPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -62,6 +65,11 @@ class DashboardActivity : FragmentActivity() {
                         runtime = CoreApp.runtime,
                         oled = oled,
                         onOpenPanel = { section, page -> openApp(section, page) },
+                        onRequestMic = {
+                            micPermission.launch(android.Manifest.permission.RECORD_AUDIO)
+                        },
+                        onLoginRequested = ::openLogin,
+                        onLogoutRequested = ::logoutAndOpenLogin,
                     )
                 }
             }
@@ -87,15 +95,37 @@ class DashboardActivity : FragmentActivity() {
         super.onDestroy()
     }
 
-    private fun openApp(section: String? = null, page: String? = null) {
+    private fun openApp(
+        section: String? = null,
+        page: String? = null,
+        draft: String? = null,
+        forceLogin: Boolean = false,
+    ) {
         startActivity(
             Intent(this, ProductActivity::class.java).apply {
                 putExtra("skip_dashboard", true)
                 if (!section.isNullOrBlank()) putExtra("open_section", section)
                 if (!page.isNullOrBlank()) putExtra("open_page", page)
+                if (!draft.isNullOrBlank()) putExtra("open_draft", draft)
+                if (forceLogin) putExtra("force_login", true)
                 addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             },
         )
         finish()
+    }
+
+    /**
+     * Standard login screen with a return to the quick-access hub. No token is
+     * minted, revoked or bypassed here; only explicit logout clears tokens.
+     */
+    private fun openLogin() {
+        openApp(page = QUICK_CAPABILITIES_PAGE, forceLogin = true)
+    }
+
+    private fun logoutAndOpenLogin() {
+        val runtime = CoreApp.runtime
+        runtime.clearUserToken()
+        runtime.tokens.remove("strong_token")
+        openLogin()
     }
 }

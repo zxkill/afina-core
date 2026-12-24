@@ -24,6 +24,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import android.content.Intent
 import dev.afina.core.app.AssistantRuntime
 import dev.afina.core.app.LocalApi
@@ -48,19 +49,48 @@ fun CompanionRoot(
     forceOnboarding: Boolean = false,
     initialTab: Int = 0,
     initialPage: String? = null,
+    initialDraft: String? = null,
+    navigation: ProductNavRequest? = null,
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val snackbar = remember { SnackbarHostState() }
     val serverState by runtime.serverState.collectAsState()
+    val nav = navigation ?: ProductNavRequest(
+        destination = ProductDestination(tab = initialTab, page = initialPage, chatDraft = initialDraft),
+    )
+    var navHistory by remember { mutableStateOf(ProductNavHistory(nav.destination)) }
+    val destination = navHistory.current
     var boot by remember { mutableStateOf<BootState>(if (forceOnboarding) BootState.Onboarding else BootState.Loading) }
-    var tab by remember { mutableIntStateOf(initialTab) }
     var bootAttempt by remember { mutableIntStateOf(0) }
-    var settingsPage by remember { mutableStateOf<String?>(initialPage) }
     var journalCommand by remember { mutableStateOf<String?>(null) }
+    var quickAccessOpen by remember { mutableStateOf(false) }
 
     fun message(text: String) {
         scope.launch { snackbar.showSnackbar(text) }
+    }
+
+    LaunchedEffect(nav.revision) {
+        if (nav.revision <= 0) return@LaunchedEffect
+        quickAccessOpen = false
+        if (nav.forceLogin) {
+            // Showing the login screen never edits tokens: only an explicit
+            // user logout does. A valid session must survive an incoming intent.
+            navHistory = ProductNavHistory(nav.destination)
+            journalCommand = null
+            boot = BootState.Login
+            return@LaunchedEffect
+        }
+        navHistory = if (boot == BootState.Ready) {
+            navHistory.open(nav.destination)
+        } else {
+            ProductNavHistory(nav.destination)
+        }
+        journalCommand = null
+    }
+
+    LaunchedEffect(serverState.locked) {
+        if (serverState.locked) quickAccessOpen = false
     }
 
     LaunchedEffect(bootAttempt) {
@@ -108,7 +138,6 @@ fun CompanionRoot(
                     confirmDevice = confirmDevice,
                     onLoggedIn = {
                         runtime.setAccessLocked(false, "login")
-                        tab = initialTab
                         boot = BootState.Ready
                     },
                     message = ::message,
@@ -116,10 +145,22 @@ fun CompanionRoot(
                 BootState.Ready -> MainShell(
                     runtime = runtime,
                     api = api,
-                    tab = tab,
-                    onTab = { tab = it },
-                    settingsPage = settingsPage,
-                    onSettingsPage = { settingsPage = it },
+                    tab = destination.tab,
+                    onTab = { nextTab ->
+                        navHistory = navHistory.copy(
+                            current = navHistory.current.copy(tab = nextTab.coerceIn(0, 4)),
+                        )
+                    },
+                    settingsPage = destination.page,
+                    chatDraft = destination.chatDraft,
+                    onSettingsPage = { page ->
+                        navHistory = navHistory.copy(
+                            current = navHistory.current.copy(
+                                page = page,
+                                chatDraft = if (page == "chat") navHistory.current.chatDraft else null,
+                            ),
+                        )
+                    },
                     journalCommand = journalCommand,
                     onJournalCommand = { journalCommand = it },
                     onRequestMic = onRequestMic,
@@ -127,10 +168,31 @@ fun CompanionRoot(
                     onLogout = {
                         runtime.clearUserToken()
                         runtime.tokens.remove("strong_token")
-                        settingsPage = null
+                        navHistory = ProductNavHistory(ProductDestination())
                         journalCommand = null
-                        tab = 0
+                        quickAccessOpen = false
                         boot = BootState.Login
+                    },
+                    quickAccessOpen = quickAccessOpen,
+                    onQuickAccessOpen = { quickAccessOpen = it },
+                    onLoginToCapabilities = {
+                        // Opening the login form must not revoke a valid session.
+                        navHistory = ProductNavHistory(
+                            ProductDestination(tab = 0, page = QUICK_CAPABILITIES_PAGE),
+                        )
+                        journalCommand = null
+                        quickAccessOpen = false
+                        boot = BootState.Login
+                    },
+                    canRestoreNavigation = navHistory.backStack.isNotEmpty(),
+                    onRestoreNavigation = {
+                        val restored = navHistory.back()
+                        if (restored != null) {
+                            navHistory = restored
+                            true
+                        } else {
+                            false
+                        }
                     },
                 )
                 BootState.ServerUnavailable -> ServerUnavailableScreen(
@@ -139,7 +201,7 @@ fun CompanionRoot(
                 )
             }
             if (boot == BootState.Ready && serverState.locked) {
-                AccessLockOverlay(runtime)
+                AccessLockOverlay(runtime, opaque = true)
             }
         }
     }
@@ -182,26 +244,70 @@ private fun MainShell(
     tab: Int,
     onTab: (Int) -> Unit,
     settingsPage: String?,
+    chatDraft: String?,
     onSettingsPage: (String?) -> Unit,
     journalCommand: String?,
     onJournalCommand: (String?) -> Unit,
     onRequestMic: () -> Unit,
     message: (String) -> Unit,
     onLogout: () -> Unit,
+    quickAccessOpen: Boolean,
+    onQuickAccessOpen: (Boolean) -> Unit,
+    onLoginToCapabilities: () -> Unit,
+    canRestoreNavigation: Boolean,
+    onRestoreNavigation: () -> Boolean,
 ) {
+    val backFromPage: () -> Unit = {
+        if (!onRestoreNavigation()) onSettingsPage(null)
+    }
+    if (settingsPage == QUICK_CAPABILITIES_PAGE) {
+        QuickAccessHost(
+            runtime = runtime,
+            api = api,
+            initialRoute = QuickRoute.All,
+            onExit = backFromPage,
+            onRequestMic = onRequestMic,
+            message = message,
+            onLogout = onLogout,
+            onLogin = onLoginToCapabilities,
+            useLocalOwnerContext = false,
+        )
+        return
+    }
     if (settingsPage != null) {
-        BackHandler { onSettingsPage(null) }
+        BackHandler { backFromPage() }
         SettingsDetailScreen(
             page = settingsPage,
             runtime = runtime,
             api = api,
-            onBack = { onSettingsPage(null) },
+            onBack = backFromPage,
             onLogout = onLogout,
             onRequestMic = onRequestMic,
             message = message,
             onNavigate = { onSettingsPage(it) },
+            chatDraft = chatDraft,
         )
         return
+    }
+    if (quickAccessOpen) {
+        QuickAccessHost(
+            runtime = runtime,
+            api = api,
+            initialRoute = QuickRoute.All,
+            onExit = { onQuickAccessOpen(false) },
+            onRequestMic = onRequestMic,
+            message = message,
+            onLogout = {
+                onQuickAccessOpen(false)
+                onLogout()
+            },
+            onLogin = onLoginToCapabilities,
+            useLocalOwnerContext = false,
+        )
+        return
+    }
+    if (canRestoreNavigation) {
+        BackHandler { onRestoreNavigation() }
     }
     val context = LocalContext.current
     val sectionTitles = listOf("Обзор сервера", "Устройства и доступ", "Возможности и настройки", "Журнал команд", "Афина рядом")
@@ -219,6 +325,9 @@ private fun MainShell(
                     }
                 },
                 actions = {
+                    TextButton(onClick = { onQuickAccessOpen(true) }) {
+                        Text("Все возможности", fontSize = 12.sp, maxLines = 1)
+                    }
                     IconButton(onClick = {
                         context.startActivity(Intent(context, DashboardActivity::class.java))
                     }) {

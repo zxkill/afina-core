@@ -8,6 +8,7 @@ import android.os.Bundle
 import androidx.fragment.app.FragmentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.mutableStateOf
 import androidx.core.content.ContextCompat
 import dev.afina.core.app.AssistantService
 import dev.afina.core.app.CoreApp
@@ -17,6 +18,7 @@ import dev.afina.core.i18n.LocalizedContent
 class ProductActivity : FragmentActivity() {
     private lateinit var api: LocalApi
     private var pendingDeviceAction: (() -> Unit)? = null
+    private val navRequest = mutableStateOf(ProductNavRequest())
 
     private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         syncWake()
@@ -33,16 +35,15 @@ class ProductActivity : FragmentActivity() {
         observeWake()
         requestPermissions()
         val forceOnboarding = intent.getBooleanExtra("preview_onboarding", false)
-        val openSection = intent.getStringExtra("open_section")
-        val openPage = intent.getStringExtra("open_page")
-        val initialTab = when (openSection) {
-            "journal" -> 3
-            "devices" -> 1
-            "capabilities" -> 2
-            "presence" -> 4
-            else -> 0
-        }
-        val dashboardOnStart = !forceOnboarding &&
+        val firstNav = parseProductNavigation(
+            section = intent.getStringExtra("open_section"),
+            page = intent.getStringExtra("open_page"),
+            draft = intent.getStringExtra("open_draft"),
+            forceLogin = intent.getBooleanExtra("force_login", false),
+            revision = 0,
+        )
+        navRequest.value = firstNav
+        val dashboardOnStart = !forceOnboarding && !firstNav.forceLogin &&
             !intent.getBooleanExtra("skip_dashboard", false) &&
             CoreApp.runtime.hasAdmin() &&
             CoreApp.runtime.store.getSetting("dashboard_on_start") == "1"
@@ -60,12 +61,23 @@ class ProductActivity : FragmentActivity() {
                         confirmDevice = ::confirmDevice,
                         onRequestMic = { requestPermissions() },
                         forceOnboarding = forceOnboarding,
-                        initialTab = initialTab,
-                        initialPage = openPage,
+                        navigation = navRequest.value,
                     )
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        navRequest.value = parseProductNavigation(
+            section = intent.getStringExtra("open_section"),
+            page = intent.getStringExtra("open_page"),
+            draft = intent.getStringExtra("open_draft"),
+            forceLogin = intent.getBooleanExtra("force_login", false),
+            revision = navRequest.value.revision + 1,
+        )
     }
 
     private fun startCoreService() {

@@ -2,23 +2,26 @@
 
 package dev.afina.core.ui
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.afina.core.app.AssistantRuntime
 import dev.afina.core.dashboard.PanelEntry
+import dev.afina.core.dashboard.panelKey
+import dev.afina.core.dashboard.selectPanelEntry
 import dev.afina.core.integrations.PanelPayload
 import dev.afina.core.integrations.ToolCallResult
 import dev.afina.core.integrations.WidgetAccent
@@ -28,18 +31,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.UUID
 
-private val PText = Color(0xFFB0BDB4)
-private val PMuted = Color(0xFF8FA69B)
-private val PBorder = Color(0xFF1D1D1D)
-private val PSurface = Color(0xFF0B0B0B)
-
 private fun panelAccent(accent: WidgetAccent): Color = when (accent) {
     WidgetAccent.MINT -> Color(0xFF4FBF8C)
     WidgetAccent.BLUE -> Color(0xFF6E96D8)
     WidgetAccent.AMBER -> Color(0xFFC9A45E)
     WidgetAccent.CORAL -> Color(0xFFD97A6E)
     WidgetAccent.VIOLET -> Color(0xFF9B8CD8)
-    WidgetAccent.NEUTRAL -> PMuted
+    WidgetAccent.NEUTRAL -> Color(0xFF8FA69B)
 }
 
 private data class PanelPrompt(
@@ -52,40 +50,71 @@ private data class PanelPrompt(
  * Generic host for module-owned management panels (SDK [PanelModule]).
  * The core owns confirmation and layout only; every domain section, line and
  * action comes from the enabled signed module.
+ *
+ * [initialModuleId]/[initialPanelId] open one selected panel without falling
+ * back to a different module. [onBack] and [onOpenModuleSettings] are used by
+ * the quick-access navigation; the settings page keeps its original header.
  */
 @Composable
-fun ModulePanelsScreen(runtime: AssistantRuntime) {
-    val userId = runtime.currentUser()?.userId ?: runtime.adminUser()?.userId
+fun ModulePanelsScreen(
+    runtime: AssistantRuntime,
+    initialModuleId: String? = null,
+    initialPanelId: String? = null,
+    userIdOverride: String? = null,
+    onBack: (() -> Unit)? = null,
+    onOpenModuleSettings: (() -> Unit)? = null,
+) {
+    val userId = userIdOverride
+        ?: runtime.currentUser()?.userId
+        ?: runtime.adminUser()?.userId
     val scope = rememberCoroutineScope()
     if (userId == null) {
         Box(Modifier.fillMaxSize().padding(20.dp), contentAlignment = Alignment.Center) {
-            Text("Войдите, чтобы открыть панели модулей.", color = PMuted)
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Войдите, чтобы открыть панели модулей.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (onBack != null) Button(onClick = onBack) { Text("Назад") }
+            }
         }
         return
     }
+
     var entries by remember { mutableStateOf<List<PanelEntry>>(emptyList()) }
-    var selected by remember { mutableStateOf<String?>(null) }
+    var loaded by remember { mutableStateOf(false) }
+    var selectedKey by remember { mutableStateOf<String?>(null) }
     var payload by remember { mutableStateOf<PanelPayload?>(null) }
     var loading by remember { mutableStateOf(false) }
     var prompt by remember { mutableStateOf<PanelPrompt?>(null) }
     var refreshKey by remember { mutableIntStateOf(0) }
 
-    fun reloadPanels() {
-        scope.launch {
-            val list = withContext(Dispatchers.IO) { runtime.widgets.panels(userId) }
-            entries = list
-            val key = selected?.takeIf { id -> list.any { it.moduleId == id } }
-                ?: list.firstOrNull()?.let { it.moduleId }
-            selected = key
-        }
+    val visibleEntries = remember(entries, initialModuleId) {
+        if (initialModuleId.isNullOrBlank()) entries
+        else entries.filter { it.moduleId == initialModuleId }
     }
-    LaunchedEffect(userId) { reloadPanels() }
-    LaunchedEffect(selected, refreshKey) {
-        val entry = entries.firstOrNull { it.moduleId == selected } ?: run {
+    val selectedEntry = visibleEntries.firstOrNull { panelKey(it) == selectedKey }
+
+    LaunchedEffect(userId, initialModuleId, initialPanelId, refreshKey) {
+        val list = withContext(Dispatchers.IO) { runtime.widgets.panels(userId) }
+        entries = list
+        val visible = if (initialModuleId.isNullOrBlank()) list
+        else list.filter { it.moduleId == initialModuleId }
+        val current = selectedKey?.let { key -> visible.firstOrNull { panelKey(it) == key } }
+        val candidate = current ?: if (initialModuleId.isNullOrBlank()) {
+            list.firstOrNull()
+        } else {
+            selectPanelEntry(list, initialModuleId, initialPanelId)
+        }
+        selectedKey = candidate?.let { panelKey(it) }
+        loaded = true
+    }
+
+    LaunchedEffect(selectedEntry, refreshKey) {
+        val entry = selectedEntry
+        if (entry == null) {
             payload = null
             return@LaunchedEffect
         }
         loading = true
+        payload = null
         payload = withContext(Dispatchers.IO) { runtime.widgets.renderPanel(userId, entry) }
         loading = false
     }
@@ -106,39 +135,112 @@ fun ModulePanelsScreen(runtime: AssistantRuntime) {
         }
     }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Панели модулей", color = PText, fontSize = 12.sp, letterSpacing = 2.sp, modifier = Modifier.weight(1f))
-            TextButton(onClick = {
-                reloadPanels()
-                refreshKey++
-            }) { Text("Обновить", fontSize = 12.sp) }
+            if (onBack != null) {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.Default.ArrowBack, contentDescription = "Назад")
+                }
+            }
+            Column(Modifier.weight(1f)) {
+                Text(
+                    if (onBack != null) "Панель модуля" else "Панели модулей",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
+                val headerDetail = selectedEntry?.let { entry ->
+                    entry.title + if (entry.subtitle.isNotBlank()) " · ${entry.subtitle}" else ""
+                } ?: initialModuleId?.let { id ->
+                    runtime.toolRuntime.module(id)?.manifest?.name.orEmpty()
+                }.orEmpty()
+                if (headerDetail.isNotBlank()) {
+                    Text(
+                        headerDetail,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                } else {
+                    Text(
+                        "Модули с собственной панелью управления",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            TextButton(onClick = { refreshKey++ }) { Text("Обновить", fontSize = 12.sp) }
         }
-        if (entries.isEmpty()) {
-            Spacer(Modifier.height(24.dp))
-            Text("Нет доступных панелей. Установите и включите модуль с панелью управления.", color = PMuted)
-        } else {
-            Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                entries.forEach { entry ->
-                    val active = entry.moduleId == selected
-                    TextButton(onClick = { selected = entry.moduleId }) {
-                        Column {
-                            Text(entry.title, color = if (active) panelAccent(WidgetAccent.MINT) else PMuted,
-                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
-                            if (entry.subtitle.isNotBlank()) Text(entry.subtitle, color = PMuted, fontSize = 11.sp)
-                        }
+
+        if (!loaded) {
+            LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 10.dp))
+        }
+
+        if (loaded && visibleEntries.isEmpty()) {
+            Spacer(Modifier.height(18.dp))
+            Text(
+                if (!initialModuleId.isNullOrBlank()) {
+                    "Модуль отключён, удалён или у него нет доступной панели."
+                } else {
+                    "Нет доступных панелей. Установите и включите модуль с панелью управления."
+                },
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (!initialModuleId.isNullOrBlank()) {
+                runtime.toolRuntime.module(initialModuleId)?.manifest?.description
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { description ->
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            description,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+            }
+            Spacer(Modifier.height(16.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (onBack != null) Button(onClick = onBack) { Text("Назад") }
+                if (onOpenModuleSettings != null) {
+                    OutlinedButton(onClick = onOpenModuleSettings) { Text("Настройки модулей") }
+                }
+            }
+        } else if (loaded) {
+            if (visibleEntries.size > 1) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    visibleEntries.forEach { entry ->
+                        val active = panelKey(entry) == selectedKey
+                        FilterChip(
+                            selected = active,
+                            onClick = { selectedKey = panelKey(entry) },
+                            label = {
+                                Column {
+                                    Text(entry.title, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
+                                    if (entry.subtitle.isNotBlank()) {
+                                        Text(entry.subtitle, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
+                            },
+                        )
                     }
                 }
             }
             if (loading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 8.dp))
-            val entry = entries.firstOrNull { it.moduleId == selected }
-            if (entry != null) {
-                Spacer(Modifier.height(8.dp))
+            if (selectedEntry != null) {
+                Spacer(Modifier.height(4.dp))
                 PanelPayloadView(payload) { action ->
-                    execute(entry, action, false, "panel_action_" + UUID.randomUUID())
+                    execute(selectedEntry, action, false, "panel_action_" + UUID.randomUUID())
                 }
             }
         }
@@ -173,7 +275,9 @@ private fun PanelPayloadView(payload: PanelPayload?, onAction: (WidgetAction) ->
         null -> Unit
         is PanelPayload.Error -> Text(payload.message, color = Color(0xFFD97A6E))
         is PanelPayload.Cards -> {
-            if (payload.cards.isEmpty()) Text("Пока нет данных.", color = PMuted)
+            if (payload.cards.isEmpty()) {
+                Text("Пока нет данных.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             payload.cards.forEach { PanelCard(it, onAction) }
         }
     }
@@ -184,12 +288,24 @@ private fun PanelCard(card: dev.afina.core.integrations.WidgetPayload.Card, onAc
     Card(
         Modifier.fillMaxWidth().padding(vertical = 5.dp),
         shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = PSurface),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
     ) {
-        Column(Modifier.fillMaxWidth().border(1.dp, PBorder, RoundedCornerShape(14.dp)).padding(14.dp)) {
+        Column(Modifier.fillMaxWidth().padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(card.title, color = PText, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                card.value?.let { Text(it, color = panelAccent(card.accent), fontWeight = FontWeight.Bold, fontSize = 18.sp) }
+                Text(
+                    card.title,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f),
+                )
+                card.value?.let {
+                    Text(
+                        it,
+                        color = panelAccent(card.accent),
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 18.sp,
+                    )
+                }
             }
             card.subtitle?.takeIf { it.isNotBlank() }?.let {
                 Spacer(Modifier.height(4.dp))
@@ -202,7 +318,12 @@ private fun PanelCard(card: dev.afina.core.integrations.WidgetPayload.Card, onAc
             if (card.lines.isNotEmpty()) {
                 Spacer(Modifier.height(8.dp))
                 card.lines.forEach { line ->
-                    Text(line, color = PMuted, fontSize = 13.sp, modifier = Modifier.padding(vertical = 2.dp))
+                    Text(
+                        line,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 13.sp,
+                        modifier = Modifier.padding(vertical = 2.dp),
+                    )
                 }
             }
             if (card.actions.isNotEmpty()) {

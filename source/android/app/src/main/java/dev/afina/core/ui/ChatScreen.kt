@@ -42,6 +42,7 @@ fun ChatScreen(
     api: LocalApi,
     onRequestMic: () -> Unit,
     message: (String) -> Unit,
+    initialDraft: String? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -49,7 +50,7 @@ fun ChatScreen(
     val listState = rememberLazyListState()
     val capture = remember { VoiceCapture(context) }
     val audioQueue = remember { LinkedBlockingQueue<ByteArray>() }
-    var input by remember { mutableStateOf("") }
+    var input by remember(initialDraft) { mutableStateOf(initialDraft.orEmpty()) }
     var status by remember { mutableStateOf("Готов к общению") }
     var streaming by remember { mutableStateOf(false) }
     var voiceMode by remember { mutableStateOf(false) }
@@ -282,6 +283,14 @@ fun ChatScreen(
             contentPadding = PaddingValues(vertical = 8.dp),
         ) {
             items(messages) { m -> MessageBubble(m) }
+        }
+        if (messages.isEmpty() && !initialDraft.isNullOrBlank()) {
+            Text(
+                "Текст подставлен в поле ввода. Проверьте его и отправьте вручную.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
+            )
         }
         Row(
             Modifier.fillMaxWidth().padding(vertical = 8.dp),
