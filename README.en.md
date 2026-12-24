@@ -7,8 +7,11 @@
 **A voice assistant and a local HTTPS server in one Android app.**
 Afina listens for the wake word “Afina”, answers with speech, runs phone
 commands and talks to an LLM with no API key or setup. The server is reachable
-by clients on the local network over TLS, and add-ons — weather, memory and
-mail — are installed from a catalog separately from the core.
+by clients on the local network over TLS, and 12 official modules — from
+weather and memory to personal projects, strategy and presence — are installed
+from a catalog separately from the core. The “Now” dashboard shows large
+Speak, Chat, Afina and All capabilities actions, pinned shortcuts and a search
+over installed modules and actions.
 
 [Русский](README.md) · **English**
 
@@ -45,8 +48,15 @@ mail — are installed from a catalog separately from the core.
   key, budget limits and per-task profiles.
 - **Acts as a home server.** HTTPS on port `8443`, a self-signed certificate,
   one-time pairing codes, REST and WebSocket APIs for clients.
-- **Extends with modules.** Weather, memory and Gmail are downloaded as signed
-  packages and update independently from Afina Core.
+- **Extends with modules.** 12 official modules — Weather, Memory, Mail,
+  Shopping, Tasks, Curiosity, Personal projects, Routines, Growth, Strategic
+  partner, Life and Perception — are downloaded as signed packages and update
+  independently from Afina Core.
+- **Gives quick access.** The Now screen immediately shows time, state, reply
+  and the Speak, Chat, Afina and All capabilities actions. Useful modules and
+  sections can be pinned on the first screen, while search over installed
+  modules and actions opens a module panel or a module description with ready
+  topics for a dialogue.
 - **Builds its dashboard from widgets.** Installed modules never take over the
   screen automatically: add, remove, resize and reorder widgets in edit mode.
 - **Updates itself.** It checks GitHub Releases at startup and hourly,
@@ -60,18 +70,29 @@ mail — are installed from a catalog separately from the core.
 
 ## Screenshots
 
-The screenshots show the English interface. The Russian README uses Russian
-screenshots.
+The updated 0.10.0 quick-access screenshots use the Russian interface; older
+screenshots below show the English interface. The Russian README also uses
+Russian screenshots.
 
-| Dashboard | Talking to Afina |
+| Now screen | Talking to Afina |
 |---|---|
-| ![Dashboard: server, weather and time widgets](docs/screenshots/en/01-dashboard.png) | ![Chat: a question and an LLM answer](docs/screenshots/en/02-chat.png) |
-| Time, status, battery and Afina ready for a command. | A normal question, a streamed answer and on-device speech. |
+| ![Now screen: time, state, reply, quick actions and pinned items](docs/screenshots/01-dashboard.png) | ![Chat: a question and an LLM answer](docs/screenshots/en/02-chat.png) |
+| Large Speak, Chat, Afina and All capabilities actions, plus pinned modules and sections. | A normal question, a streamed answer and on-device speech. |
+
+| All capabilities | Module without a panel |
+|---|---|
+| ![All capabilities: search over installed modules and actions, quick destinations](docs/screenshots/09-all-capabilities.png) | ![Weather module: description, action, examples and editable topic field](docs/screenshots/10-module-weather.png) |
+| Search over modules and actions; the star pins an item on the Now screen. | A module without a panel shows actions, examples and an editable topic for chat. |
+
+| Personal projects panel | Routines panel |
+|---|---|
+| ![Personal projects module panel with status and team overview](docs/screenshots/11-projects-panel.png) | ![Routines module panel with environment, sources and rules](docs/screenshots/12-routines-panel.png) |
+| A module with a panel opens directly on the selected panel. | Panels and their actions come from signed modules. |
 
 | Features | Module catalog |
 |---|---|
-| ![Features: voice, models, modules and security](docs/screenshots/en/03-capabilities.png) | ![Module catalog: weather, memory and mail](docs/screenshots/en/05-modules.png) |
-| Voice, models, module catalog, phone functions and access. | Weather, memory and mail install separately and update from the catalog. |
+| ![Features: voice, models, modules and security](docs/screenshots/en/03-capabilities.png) | ![Module catalog: signed Afina extensions](docs/screenshots/en/05-modules.png) |
+| Voice, models, module catalog, phone functions and access. | 12 official modules install separately and update from the catalog. |
 
 | Voice activation | Speech and voice |
 |---|---|
@@ -126,8 +147,8 @@ fingerprint and entering a one-time code.
 4. Allow the microphone and notifications. For voice features, keep the app
    open on Wi-Fi during the first launch: speech models download automatically
    (about **0.5 GB**; reserve 1 GB of free space).
-5. Say “**Afina, what time is it**” or open
-   **Features → Command test** and type a question.
+5. Say “**Afina, what time is it**”, tap **Speak** or **Chat** on the Now
+   screen — or open **All capabilities → Chat** and type a question.
 
 > **Note:** this is an early public release. You can export a backup in
 > **Features → Security**, but moving from a debug build signed with a
@@ -172,19 +193,32 @@ returned by the API.
 
 **Built into the core:** time and date, battery, volume, flashlight, alarms and
 timers, calendar, contacts and Android settings. Calendar, contacts and
-flashlight permissions are granted in **Features → Phone functions**.
+flashlight permissions are granted in **All capabilities → Phone functions**.
 
-**From the catalog:**
+**From the catalog (12 official modules):**
 
-- **Weather** — current conditions and forecast via Open-Meteo.
-- **Memory** — personal facts, profile, projects and search with a cloud
-  context policy.
-- **Mail** — Gmail summaries and search after a separate OAuth sign-in.
+| Module | What it does | Repository |
+|---|---|---|
+| **Weather** | Current conditions, hourly rain outlook and 16-day forecast via Open-Meteo | [afina-module-weather](https://github.com/zxkill/afina-module-weather) |
+| **Memory** | Personal facts, timeline, decisions, experience, two diaries and search | [afina-module-memory](https://github.com/zxkill/afina-module-memory) |
+| **Mail** | Gmail over OAuth: summary, search, cleanup and a read-only feed for other modules | [afina-module-email](https://github.com/zxkill/afina-module-email) |
+| **Shopping** | Personal shopping list, voice capture and a dashboard widget | [afina-module-shopping](https://github.com/zxkill/afina-module-shopping) |
+| **Tasks** | Reminders, commitments, initiative, summaries and a flexible day plan | [afina-module-tasks](https://github.com/zxkill/afina-module-tasks) |
+| **Curiosity** | Own topics, public sources, isolated lab and research journal | [afina-module-curiosity](https://github.com/zxkill/afina-module-curiosity) |
+| **Personal projects** | Goals, bounded authority, offers, team and result verification | [afina-module-projects](https://github.com/zxkill/afina-module-projects) |
+| **Routines** | Environment, sources, rules, comfort and a management panel | [afina-module-routines](https://github.com/zxkill/afina-module-routines) |
+| **Growth** | Persona and habits, learning, biography, mentoring and meeting the past | [afina-module-growth](https://github.com/zxkill/afina-module-growth) |
+| **Strategic partner** | Goals and hypotheses, scenarios, expert council, decisions and a digital twin | [afina-module-strategy](https://github.com/zxkill/afina-module-strategy) |
+| **Afina in life** | Presence, attention, responsibility, nodes, avatar and room | [afina-module-life](https://github.com/zxkill/afina-module-life) |
+| **Afina, look** | Perception, spatial memory, skills, AR and a virtual body | [afina-module-perception](https://github.com/zxkill/afina-module-perception) |
 
-Module packages are signed with the catalog key. Afina verifies the archive
-SHA-256, the Ed25519 signature and the `classes.dex` SHA-256 at install time
-and on every launch. Module code runs inside the core process, so only the
-official catalog key is accepted. See [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md).
+Install from **All capabilities → Module catalog** (or the Module catalog button
+at the bottom of All capabilities). The laboratory `experiments` module is
+local and is not part of the public catalog. Module packages are signed with the
+catalog key. Afina verifies the archive SHA-256, the Ed25519 signature and the
+`classes.dex` SHA-256 at install time and on every launch. Module code runs
+inside the core process, so only the official catalog key is accepted. See
+[docs/INTEGRATIONS.md](docs/INTEGRATIONS.md).
 
 ## Clients and API
 

@@ -1,14 +1,14 @@
 {
   "schema": 1,
-  "name": "Каталог Афины",
-  "updatedAt": "2026-12-15",
+  "name": "Афина Core — официальные модули",
+  "updatedAt": "2026-12-24",
   "modules": [
     {
       "id": "weather",
       "name": "Погода",
       "version": "0.4.1",
       "author": "Afina Core",
-      "description": "Текущая погода и прогноз через Open-Meteo по указанному городу.",
+      "description": "Текущая погода, почасовой прогноз, осадки и прогноз до 16 дней через Open-Meteo по любому городу.",
       "category": "weather",
       "permissions": [
         "public"
@@ -31,9 +31,9 @@
     {
       "id": "memory",
       "name": "Память",
-      "version": "0.4.11",
+      "version": "0.5.3",
       "author": "Afina Core",
-      "description": "Личные факты, профиль, проекты и поиск на телефоне.",
+      "description": "Личные факты, хронология, решения, опыт, два дневника и поиск на телефоне.",
       "category": "memory",
       "permissions": [
         "memory.personal.read",
@@ -41,46 +41,46 @@
         "memory.personal.delete"
       ],
       "official": true,
-      "minServerVersion": "0.6.19",
+      "minServerVersion": "0.7.33",
       "repositoryUrl": "https://github.com/zxkill/afina-module-memory",
-      "manifestUrl": "https://raw.githubusercontent.com/zxkill/afina-module-memory/v0.4.11/manifest.json",
-      "sha256": "e8efc7af58dd47ca1df4eef8fb166eae146ae3b2406b41de376f32a6285bbcb6",
-      "signature": "dQpKuaK0aA+mSuNqBBxB0y0oTvkizaZ7gEB6SQZd+WScc1Qr8N72Pc5wX1PZamzQUQmFQmn0N6N+ysyx33HzAQ==",
+      "manifestUrl": "https://raw.githubusercontent.com/zxkill/afina-module-memory/v0.5.3/manifest.json",
+      "sha256": "5167c657ea1566ecb111cd7c8829b881f5db81b8c8cd8deaccd2c139878da8c1",
+      "signature": "3M6+/ubRlePBPu8yhtiovTJsuM3oty3zBXbfE/bCCV6720UYwol/ORK1l21UeUVY9oVcgb5exmD8NoAwkJSABw==",
       "executable": {
-        "version": "0.4.11",
-        "minServerVersion": "0.6.19",
-        "manifestUrl": "https://github.com/zxkill/afina-module-memory/releases/download/v0.4.11/manifest.json",
-        "packageUrl": "https://github.com/zxkill/afina-module-memory/releases/download/v0.4.11/module.zip",
-        "sha256": "e8efc7af58dd47ca1df4eef8fb166eae146ae3b2406b41de376f32a6285bbcb6",
-        "signature": "dQpKuaK0aA+mSuNqBBxB0y0oTvkizaZ7gEB6SQZd+WScc1Qr8N72Pc5wX1PZamzQUQmFQmn0N6N+ysyx33HzAQ=="
+        "version": "0.5.3",
+        "minServerVersion": "0.7.33",
+        "manifestUrl": "https://github.com/zxkill/afina-module-memory/releases/download/v0.5.3/manifest.json",
+        "packageUrl": "https://github.com/zxkill/afina-module-memory/releases/download/v0.5.3/module.zip",
+        "sha256": "5167c657ea1566ecb111cd7c8829b881f5db81b8c8cd8deaccd2c139878da8c1",
+        "signature": "3M6+/ubRlePBPu8yhtiovTJsuM3oty3zBXbfE/bCCV6720UYwol/ORK1l21UeUVY9oVcgb5exmD8NoAwkJSABw=="
       }
     },
     {
       "id": "dev.afina.email",
       "name": "Почта",
-      "version": "0.7.2",
+      "version": "0.8.0",
       "author": "Afina Core",
-      "description": "Сводка, поиск и умная чистка Gmail: реклама, спам и старые письма с подтверждением.",
+      "description": "Почта Gmail через OAuth: сводка, поиск, умная чистка и read-only лента для других модулей.",
       "category": "email",
       "permissions": [
         "email.read",
+        "email.write",
         "email.delete",
-        "network",
-        "email.write"
+        "network"
       ],
       "official": true,
-      "minServerVersion": "0.7.18",
+      "minServerVersion": "0.8.0",
       "repositoryUrl": "https://github.com/zxkill/afina-module-email",
-      "manifestUrl": "https://raw.githubusercontent.com/zxkill/afina-module-email/v0.7.2/manifest.json",
-      "sha256": "34f46515a3a79288b9acdce1d0b2f95953073c3aa6a2b5a5686c1115cf46e4c4",
-      "signature": "4kgllGylmFfCx3zwpbuFmRaGawk/1w15jaTvn0Xf1bzoNyvT6fmoIblum4c2NQ/Gl/8JuTCT5nUkKxyvAkQwDw==",
+      "manifestUrl": "https://raw.githubusercontent.com/zxkill/afina-module-email/v0.8.0/manifest.json",
+      "sha256": "97d24e1ad174e37624cc56cee408b4e107bf4e9cfabf2ae6c07624d3ac67d7ca",
+      "signature": "SoHvQDd6uSqwWOxmJfLAdvQiTgPRNXypVqA81Gs1+VFhdcr8QjyvQQAHXYqoG1dxp60dQWqkcblchcboG8+/BQ==",
       "executable": {
-        "version": "0.7.2",
-        "minServerVersion": "0.7.18",
-        "manifestUrl": "https://github.com/zxkill/afina-module-email/releases/download/v0.7.2/manifest.json",
-        "packageUrl": "https://github.com/zxkill/afina-module-email/releases/download/v0.7.2/module.zip",
-        "sha256": "34f46515a3a79288b9acdce1d0b2f95953073c3aa6a2b5a5686c1115cf46e4c4",
-        "signature": "4kgllGylmFfCx3zwpbuFmRaGawk/1w15jaTvn0Xf1bzoNyvT6fmoIblum4c2NQ/Gl/8JuTCT5nUkKxyvAkQwDw=="
+        "version": "0.8.0",
+        "minServerVersion": "0.8.0",
+        "manifestUrl": "https://github.com/zxkill/afina-module-email/releases/download/v0.8.0/manifest.json",
+        "packageUrl": "https://github.com/zxkill/afina-module-email/releases/download/v0.8.0/module.zip",
+        "sha256": "97d24e1ad174e37624cc56cee408b4e107bf4e9cfabf2ae6c07624d3ac67d7ca",
+        "signature": "SoHvQDd6uSqwWOxmJfLAdvQiTgPRNXypVqA81Gs1+VFhdcr8QjyvQQAHXYqoG1dxp60dQWqkcblchcboG8+/BQ=="
       }
     },
     {
@@ -108,6 +108,221 @@
         "packageUrl": "https://github.com/zxkill/afina-module-shopping/releases/download/v0.1.1/module.zip",
         "sha256": "9ea389b1778b0ae56c736288fd71a78d7a1158b35bbb5196da3fd0d488bcd1ba",
         "signature": "yO4VwFCuRv29r+IRUZKWAc0VPzNjySJulxIDAuCM0mJDr+3oV+oRyGk0XHlXygxyonWWtr6Yt0SUSX7WW8Q6DA=="
+      }
+    },
+    {
+      "id": "tasks",
+      "name": "Поручения",
+      "version": "0.2.0",
+      "author": "Afina Core",
+      "description": "Личные напоминания, контроль результата, обещания, инициатива, сводки и гибкий план дня.",
+      "category": "tasks",
+      "permissions": [
+        "tasks.personal.read",
+        "tasks.personal.write",
+        "tasks.personal.delete"
+      ],
+      "official": true,
+      "minServerVersion": "0.8.0",
+      "repositoryUrl": "https://github.com/zxkill/afina-module-tasks",
+      "manifestUrl": "https://raw.githubusercontent.com/zxkill/afina-module-tasks/v0.2.0/manifest.json",
+      "sha256": "20345576454b1b9ef14ad525f5b9ae0e2793a71e0b74c99fbabae47b206d8488",
+      "signature": "10NMJ9c64BPqGx5EtqIYo/Ex1EhKpMDDUYkE1BCakpJMJbnB02jq7nBV7iexyk/65Dhy8K5LBDn3E53f1kwvCA==",
+      "executable": {
+        "version": "0.2.0",
+        "minServerVersion": "0.8.0",
+        "manifestUrl": "https://github.com/zxkill/afina-module-tasks/releases/download/v0.2.0/manifest.json",
+        "packageUrl": "https://github.com/zxkill/afina-module-tasks/releases/download/v0.2.0/module.zip",
+        "sha256": "20345576454b1b9ef14ad525f5b9ae0e2793a71e0b74c99fbabae47b206d8488",
+        "signature": "10NMJ9c64BPqGx5EtqIYo/Ex1EhKpMDDUYkE1BCakpJMJbnB02jq7nBV7iexyk/65Dhy8K5LBDn3E53f1kwvCA=="
+      }
+    },
+    {
+      "id": "curiosity",
+      "name": "Любознательность",
+      "version": "0.3.6",
+      "author": "Afina Core",
+      "description": "Собственные интересы Афины: темы и гипотезы, публичные источники OpenAlex и Википедии, изолированная лаборатория в Docker, дневник и предложения обновлений.",
+      "category": "curiosity",
+      "permissions": [
+        "curiosity.personal.read",
+        "curiosity.personal.write",
+        "curiosity.personal.delete"
+      ],
+      "official": true,
+      "minServerVersion": "0.7.33",
+      "repositoryUrl": "https://github.com/zxkill/afina-module-curiosity",
+      "manifestUrl": "https://raw.githubusercontent.com/zxkill/afina-module-curiosity/v0.3.6/manifest.json",
+      "sha256": "b70514ef7a0ef397824bc8324c866c33f291866c0aa0a2066b93a917bd3ae311",
+      "signature": "WDEMBRvpP/2LBI6Iq+21Txi6WdTDwit5TQYfkr2OV1v3rKZYqcbuqvQtpBTSvO3T/akAQdZW+2hBmpB7pTSyBQ==",
+      "executable": {
+        "version": "0.3.6",
+        "minServerVersion": "0.7.33",
+        "manifestUrl": "https://github.com/zxkill/afina-module-curiosity/releases/download/v0.3.6/manifest.json",
+        "packageUrl": "https://github.com/zxkill/afina-module-curiosity/releases/download/v0.3.6/module.zip",
+        "sha256": "b70514ef7a0ef397824bc8324c866c33f291866c0aa0a2066b93a917bd3ae311",
+        "signature": "WDEMBRvpP/2LBI6Iq+21Txi6WdTDwit5TQYfkr2OV1v3rKZYqcbuqvQtpBTSvO3T/akAQdZW+2hBmpB7pTSyBQ=="
+      }
+    },
+    {
+      "id": "projects",
+      "name": "Личные проекты",
+      "version": "0.1.3",
+      "author": "Afina Core",
+      "description": "Личные проекты до проверенного результата: цель, ограниченные полномочия, предложения, команда, смета и проверка.",
+      "category": "personal",
+      "permissions": [
+        "projects.read",
+        "projects.write"
+      ],
+      "official": true,
+      "minServerVersion": "0.8.1",
+      "repositoryUrl": "https://github.com/zxkill/afina-module-projects",
+      "manifestUrl": "https://raw.githubusercontent.com/zxkill/afina-module-projects/v0.1.3/manifest.json",
+      "sha256": "8121488de4b6a9263c89ed6ca22e763e64483c57a7de22907c0652c670dafd7b",
+      "signature": "HGPrmv9XP49QSpCi2UxNAWokVIsEQ/HM9TRShG8xvS+ZI8gwDarQ/KuUb4Ef+1s/HpgZwQP7l4AXdA+kwWBbDw==",
+      "executable": {
+        "version": "0.1.3",
+        "minServerVersion": "0.8.1",
+        "manifestUrl": "https://github.com/zxkill/afina-module-projects/releases/download/v0.1.3/manifest.json",
+        "packageUrl": "https://github.com/zxkill/afina-module-projects/releases/download/v0.1.3/module.zip",
+        "sha256": "8121488de4b6a9263c89ed6ca22e763e64483c57a7de22907c0652c670dafd7b",
+        "signature": "HGPrmv9XP49QSpCi2UxNAWokVIsEQ/HM9TRShG8xvS+ZI8gwDarQ/KuUb4Ef+1s/HpgZwQP7l4AXdA+kwWBbDw=="
+      }
+    },
+    {
+      "id": "routines",
+      "name": "Распорядок",
+      "version": "0.3.1",
+      "author": "Afina Core",
+      "description": "Распорядок и комфорт: обстановка, источники, правила, опыты и панель управления.",
+      "category": "personal",
+      "permissions": [
+        "routines.read",
+        "feed.mail",
+        "feed.plans",
+        "network"
+      ],
+      "official": true,
+      "minServerVersion": "0.8.0",
+      "repositoryUrl": "https://github.com/zxkill/afina-module-routines",
+      "manifestUrl": "https://raw.githubusercontent.com/zxkill/afina-module-routines/v0.3.1/manifest.json",
+      "sha256": "58ab4333ae07a46f4d9af8bcc77ee1cdac8048474b7ccc9519ea833a54914e38",
+      "signature": "qobg+IlFBRkQBzTwtN2T/M4kGZH+bE4/O5jwLLC1LIhLdYWtkz6GAB3Q+BOvbizczlvvkLWfv2hMmTYXtvRSBw==",
+      "executable": {
+        "version": "0.3.1",
+        "minServerVersion": "0.8.0",
+        "manifestUrl": "https://github.com/zxkill/afina-module-routines/releases/download/v0.3.1/manifest.json",
+        "packageUrl": "https://github.com/zxkill/afina-module-routines/releases/download/v0.3.1/module.zip",
+        "sha256": "58ab4333ae07a46f4d9af8bcc77ee1cdac8048474b7ccc9519ea833a54914e38",
+        "signature": "qobg+IlFBRkQBzTwtN2T/M4kGZH+bE4/O5jwLLC1LIhLdYWtkz6GAB3Q+BOvbizczlvvkLWfv2hMmTYXtvRSBw=="
+      }
+    },
+    {
+      "id": "growth",
+      "name": "Становление",
+      "version": "0.1.5",
+      "author": "Afina Core",
+      "description": "Совместное развитие Афины: личность и привычки, обучение с проверкой, биография, наставничество, цели и встреча с прошлым.",
+      "category": "personal",
+      "permissions": [
+        "growth.read",
+        "growth.write",
+        "feed.plans"
+      ],
+      "official": true,
+      "minServerVersion": "0.9.0",
+      "repositoryUrl": "https://github.com/zxkill/afina-module-growth",
+      "manifestUrl": "https://raw.githubusercontent.com/zxkill/afina-module-growth/v0.1.5/manifest.json",
+      "sha256": "e46481f26bd800603242fcdb683844da14200ad8ced186d42c335ff916501942",
+      "signature": "IpH7UQeGHfuUYWBB/kzqiwJ7OPMu3VgQhpv+L42tMEZzw6FY4Joa44VALvst0NW5Vm1HfNofriKg5YCda7ZNDw==",
+      "executable": {
+        "version": "0.1.5",
+        "minServerVersion": "0.9.0",
+        "manifestUrl": "https://github.com/zxkill/afina-module-growth/releases/download/v0.1.5/manifest.json",
+        "packageUrl": "https://github.com/zxkill/afina-module-growth/releases/download/v0.1.5/module.zip",
+        "sha256": "e46481f26bd800603242fcdb683844da14200ad8ced186d42c335ff916501942",
+        "signature": "IpH7UQeGHfuUYWBB/kzqiwJ7OPMu3VgQhpv+L42tMEZzw6FY4Joa44VALvst0NW5Vm1HfNofriKg5YCda7ZNDw=="
+      }
+    },
+    {
+      "id": "strategy",
+      "name": "Стратегический партнёр",
+      "version": "0.1.1",
+      "author": "Afina Core",
+      "description": "Стратегическое партнёрство: цели и гипотезы, сценарии, совет специалистов, решения, опыты и цифровой двойник.",
+      "category": "personal",
+      "permissions": [
+        "strategy.read",
+        "strategy.write"
+      ],
+      "official": true,
+      "minServerVersion": "0.8.1",
+      "repositoryUrl": "https://github.com/zxkill/afina-module-strategy",
+      "manifestUrl": "https://raw.githubusercontent.com/zxkill/afina-module-strategy/v0.1.1/manifest.json",
+      "sha256": "8b6a8fb55d8149a1c94558f6eae25484df74c4152c92721a6b1615b8c20bf3f0",
+      "signature": "RXVCLC9dKPOKCuyK0bPOqnn7xmvMgO2T1VdELPZt6PjRuf/7rM8HMr4Jn7Ri6ofYpk0/QKfx/vsqmxI0p7CpDw==",
+      "executable": {
+        "version": "0.1.1",
+        "minServerVersion": "0.8.1",
+        "manifestUrl": "https://github.com/zxkill/afina-module-strategy/releases/download/v0.1.1/manifest.json",
+        "packageUrl": "https://github.com/zxkill/afina-module-strategy/releases/download/v0.1.1/module.zip",
+        "sha256": "8b6a8fb55d8149a1c94558f6eae25484df74c4152c92721a6b1615b8c20bf3f0",
+        "signature": "RXVCLC9dKPOKCuyK0bPOqnn7xmvMgO2T1VdELPZt6PjRuf/7rM8HMr4Jn7Ri6ofYpk0/QKfx/vsqmxI0p7CpDw=="
+      }
+    },
+    {
+      "id": "life",
+      "name": "Афина в жизни",
+      "version": "0.1.0",
+      "author": "Afina Core",
+      "description": "Повседневное присутствие Афины: внимание, ответственность, общие списки, узлы, аватар и виртуальная комната.",
+      "category": "personal",
+      "permissions": [
+        "life.read",
+        "life.write",
+        "feed.plans"
+      ],
+      "official": true,
+      "minServerVersion": "0.9.0",
+      "repositoryUrl": "https://github.com/zxkill/afina-module-life",
+      "manifestUrl": "https://raw.githubusercontent.com/zxkill/afina-module-life/v0.1.0/manifest.json",
+      "sha256": "80bdede69f7955e494c5a2bd3c7b39efd3ffd8659fb2468540db3dbec8062883",
+      "signature": "kz6V58OmbXZfGHTnCzgZY1qaC2sADmA11XIpC2cGM7JPUMlJ/tV5F5C6MZC6g4CLdchxubE8wFR9caIEkOtuAg==",
+      "executable": {
+        "version": "0.1.0",
+        "minServerVersion": "0.9.0",
+        "manifestUrl": "https://github.com/zxkill/afina-module-life/releases/download/v0.1.0/manifest.json",
+        "packageUrl": "https://github.com/zxkill/afina-module-life/releases/download/v0.1.0/module.zip",
+        "sha256": "80bdede69f7955e494c5a2bd3c7b39efd3ffd8659fb2468540db3dbec8062883",
+        "signature": "kz6V58OmbXZfGHTnCzgZY1qaC2sADmA11XIpC2cGM7JPUMlJ/tV5F5C6MZC6g4CLdchxubE8wFR9caIEkOtuAg=="
+      }
+    },
+    {
+      "id": "perception",
+      "name": "Афина, посмотри",
+      "version": "0.1.6",
+      "author": "Afina Core",
+      "description": "Восприятие, пространственная память, навыки, слух, AR-подсказки, виртуальное тело и картина мира.",
+      "category": "personal",
+      "permissions": [
+        "perception.read",
+        "perception.write",
+        "perception.delete"
+      ],
+      "official": true,
+      "minServerVersion": "0.9.0",
+      "repositoryUrl": "https://github.com/zxkill/afina-module-perception",
+      "manifestUrl": "https://raw.githubusercontent.com/zxkill/afina-module-perception/v0.1.6/manifest.json",
+      "sha256": "c66513868dab2f00df9dcc4cad655bf13550cf7846b690b399e808a23d3f7dae",
+      "signature": "yVDuejMX3a/MYo/ewsvpzGCzoIqHgtiSF0oKpgtHidg+yoW/zbzCiViGNyMojWG8y5JsTlt9nGFEM+ySvUfRCg==",
+      "executable": {
+        "version": "0.1.6",
+        "minServerVersion": "0.9.0",
+        "manifestUrl": "https://github.com/zxkill/afina-module-perception/releases/download/v0.1.6/manifest.json",
+        "packageUrl": "https://github.com/zxkill/afina-module-perception/releases/download/v0.1.6/module.zip",
+        "sha256": "c66513868dab2f00df9dcc4cad655bf13550cf7846b690b399e808a23d3f7dae",
+        "signature": "yVDuejMX3a/MYo/ewsvpzGCzoIqHgtiSF0oKpgtHidg+yoW/zbzCiViGNyMojWG8y5JsTlt9nGFEM+ySvUfRCg=="
       }
     }
   ]
