@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "name": "Афина Core — официальные модули",
-  "updatedAt": "2026-12-24",
+  "updatedAt": "2026-12-30",
   "modules": [
     {
       "id": "weather",
@@ -140,7 +140,7 @@
     {
       "id": "curiosity",
       "name": "Любознательность",
-      "version": "0.3.6",
+      "version": "0.3.7",
       "author": "Afina Core",
       "description": "Собственные интересы Афины: темы и гипотезы, публичные источники OpenAlex и Википедии, изолированная лаборатория в Docker, дневник и предложения обновлений.",
       "category": "curiosity",
@@ -152,16 +152,16 @@
       "official": true,
       "minServerVersion": "0.7.33",
       "repositoryUrl": "https://github.com/zxkill/afina-module-curiosity",
-      "manifestUrl": "https://raw.githubusercontent.com/zxkill/afina-module-curiosity/v0.3.6/manifest.json",
-      "sha256": "b70514ef7a0ef397824bc8324c866c33f291866c0aa0a2066b93a917bd3ae311",
-      "signature": "WDEMBRvpP/2LBI6Iq+21Txi6WdTDwit5TQYfkr2OV1v3rKZYqcbuqvQtpBTSvO3T/akAQdZW+2hBmpB7pTSyBQ==",
+      "manifestUrl": "https://raw.githubusercontent.com/zxkill/afina-module-curiosity/v0.3.7/manifest.json",
+      "sha256": "e738739f31f69e201f6a6da710ccce0259f220e762fa1f2ae6844abd5d450d31",
+      "signature": "sv2sM5YqKsADEfAxCnhh/JcNpeplLAtGmMBRmUXS1tSxOzj+WK0cQuS6ADM1qkROyFTExFzJjLPaIVsTMQ0KDA==",
       "executable": {
-        "version": "0.3.6",
+        "version": "0.3.7",
         "minServerVersion": "0.7.33",
-        "manifestUrl": "https://github.com/zxkill/afina-module-curiosity/releases/download/v0.3.6/manifest.json",
-        "packageUrl": "https://github.com/zxkill/afina-module-curiosity/releases/download/v0.3.6/module.zip",
-        "sha256": "b70514ef7a0ef397824bc8324c866c33f291866c0aa0a2066b93a917bd3ae311",
-        "signature": "WDEMBRvpP/2LBI6Iq+21Txi6WdTDwit5TQYfkr2OV1v3rKZYqcbuqvQtpBTSvO3T/akAQdZW+2hBmpB7pTSyBQ=="
+        "manifestUrl": "https://github.com/zxkill/afina-module-curiosity/releases/download/v0.3.7/manifest.json",
+        "packageUrl": "https://github.com/zxkill/afina-module-curiosity/releases/download/v0.3.7/module.zip",
+        "sha256": "e738739f31f69e201f6a6da710ccce0259f220e762fa1f2ae6844abd5d450d31",
+        "signature": "sv2sM5YqKsADEfAxCnhh/JcNpeplLAtGmMBRmUXS1tSxOzj+WK0cQuS6ADM1qkROyFTExFzJjLPaIVsTMQ0KDA=="
       }
     },
     {
